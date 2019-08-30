@@ -13,3 +13,9 @@ class FRBInjections:
     t_arrival = doc.Float("Arrival time of the pulse in seconds as freq -> infinity relative to an arbitrary origin", required=False)
     gaussian_central_freq = doc.Float("The central frequency (in MHz) for a gaussian spectrum modulation", required=False)
     gaussian_fwhm = doc.Float("The FWHM (in MHz) for a gaussian spectrum modulation", required=False)
+
+class Filename:
+    filename = doc.String("The filename to stream to the API", required=True)
+
+class Pulse:
+    data = doc.List("stuff")
