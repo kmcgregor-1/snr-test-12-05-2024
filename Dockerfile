@@ -10,8 +10,7 @@ ADD . /mimic
 # set working directory
 WORKDIR /mimic
 
-# install necessary dependencies for making mimic
-# and then make & install simpulse
+# install necessary dependencies for mimic
 RUN set -ex \
     && apt-get update \
     && apt-get install -y build-essential git gcc \

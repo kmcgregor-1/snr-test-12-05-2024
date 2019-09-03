@@ -90,32 +90,25 @@ async def notify_server_started(app, loop):
 @doc.summary("Generate an array of intensities using simpulse")
 @doc.consumes(models.FRBInjections, location="body")
 async def generate_pulse(request):
+    log.info("Beginning generate-pulse routine...")
     # Unpack requested arguments
     pulse_pars = request.json
+    log.info("pulse_pars: {}".format(pulse_pars))
     # Setup the commands and arguments necessary for spawning the simpulse
     # container
     image_name = "chimefrb/simpulse:latest"
     command = "python"
     arguments = ["-u", "/simpulse/generate_pulse.py", "run"]
-    click_options = pulse_pars.keys()
-    click_args = pulse_pars.values()
-    distributor_url = "http://{}:{}/distributor/work/mimic".format(
-        MIMIC_CONFIG["distributor_host"], MIMIC_CONFIG["distributor_port"]
-    )
-    click_options.append("--distributor_url")
-    click_args.append(distributor_url)
-    # Generate a uuid for the simpulse session
-    # TODO: figure out how to best incorporate ids into workflow
-    unique_id = str(uuid.uuid1()).split("-")[0]
-    click_options.append("--unique_id")
-    click_args.append(unique_id)
-    log.debug("click_options: {}".format(click_options))
-    log.debug("click_args: {}".format(click_args))
+    click_options = list(pulse_pars.keys())
+    click_args = list(pulse_pars.values())
+    log.info("click_options: {}".format(click_options))
+    log.info("click_args: {}".format(click_args))
     for opt, arg in zip(click_options, click_args):
         arguments.append("--{}".format(opt)),
         arguments.append(arg)
+    log.info(arguments)
     # Spawn simpulse job to generate an array on the cluster
-    log.debug(
+    log.info(
         "frb_master_url: {}".format(
             "http://{}:{}".format(
                 MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
@@ -136,37 +129,9 @@ async def generate_pulse(request):
     return json(pulse_pars)
 
 
-@app.get("/config", strict_slashes=True)
+@app.get("/get-config", strict_slashes=True)
 async def get_config(request):
     return json(MIMIC_CONFIG)
-
-@app.post("/test-large-data", strict_slashes=True, stream=True)
-@doc.consumes(models.Filename, location="body")
-async def test_large_data(request):
-    async def streaming(response):
-        while True:
-            body = await request.stream.read()
-            if body is None:
-                break
-            body = body.decode("utf-8").replace("1", "A")
-            await response.write(body)
-
-    return stream(streaming)
-
-    # log.info("{}".format(request))
-    # #log.info("{}".format(request.json))
-    # #log.info("serving file: {}".format(request.json["filename"]))
-    # try:
-    #     return await file_stream(request)
-    # except Exception as e:
-    #     raise ServerError(e)
-
-
-@app.post("/test-json-encodability", strict_slashes=True)
-@doc.consumes(models.Pulse, location="body")
-async def test_json_encodability(request):
-    # log.info("{}".format(request.json))
-    return json(request.json)
 
 
 if __name__ == "__main__":
