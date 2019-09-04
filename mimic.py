@@ -50,8 +50,8 @@ MIMIC_CONFIG = {
     "mimic_port": environ.get("MIMIC_PORT", default="8003"),
     "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
-    "distributor_host": environ.get("DISTRIBUTOR_HOST", default="0.0.0.0"),
-    "distributor_port": environ.get("DISTRIBUTOR_PORT", default="8002"),
+    "redis_host": environ.get("REDIS_HOST", default="0.0.0.0"),
+    "redis_port": environ.get("REDIS_PORT", default="6379"),
 }
 
 
@@ -59,25 +59,8 @@ MIMIC_CONFIG = {
 # the server process begins
 @app.listener("before_server_start")
 async def setup(app, loop):
-    # Use the distributor functionality of the CHIME/FRB API to access the
-    # distributor
-    log.debug(
-        "distributor_url: {}".format(
-            "http://{}:{}".format(
-                MIMIC_CONFIG["distributor_host"], MIMIC_CONFIG["distributor_port"]
-            )
-        )
-    )
-    dist = distributor.Distributor(
-        base_url="http://{}:{}".format(
-            MIMIC_CONFIG["distributor_host"], MIMIC_CONFIG["distributor_port"]
-        )
-    )
-    # Check if there is currently a mimic distributor running. If not, make one
-    distributors = dist.get_status()
-    if not "mimic" in distributors:
-        payload = {"distributor": "mimic"}
-        dist.create_distributor(distributor_name="mimic", cleanup=True)
+    # TODO: setup redis db connection?
+    pass
 
 
 @app.listener("after_server_start")
@@ -106,6 +89,17 @@ async def generate_pulse(request):
     for opt, arg in zip(click_options, click_args):
         arguments.append("--{}".format(opt)),
         arguments.append(arg)
+    # Add frb master and redis url arguments
+    arguments.append("--frb_master_url")
+    arguments.append(
+        "http://{}:{}/v1/code/beam-model/get-sensitivity".format(
+            MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
+        )
+    )
+    arguments.append("--redis_host")
+    arguments.append("{}".format(MIMIC_CONFIG["redis_host"]))
+    arguments.append("--redis_port")
+    arguments.append(int(MIMIC_CONFIG["redis_port"]))
     log.info(arguments)
     # Spawn simpulse job to generate an array on the cluster
     log.info(
@@ -124,7 +118,7 @@ async def generate_pulse(request):
         image_name=image_name,
         command=command,
         arguments=arguments,
-        job_name="simpulse-{}".format(unique_id),
+        job_name="simpulse-{}".format(pulse_pars["unique_id"]),
     )
     return json(pulse_pars)
 
@@ -135,4 +129,6 @@ async def get_config(request):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8003, debug=True)
+    mimic_host = "{}".format(MIMIC_CONFIG["mimic_host"])
+    mimic_port = int(MIMIC_CONFIG["mimic_port"])
+    app.run(host=mimic_host, port=mimic_port, debug=True)

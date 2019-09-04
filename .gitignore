@@ -105,3 +105,6 @@ venv.bak/
 
 # swp files
 *.swp
+
+# File I use to just test API stuff
+mimic-test.py

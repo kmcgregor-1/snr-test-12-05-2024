@@ -8,10 +8,8 @@ class FRBInjections:
     nfreq = doc.Integer(
         "Number of frequency samples per chunk, default is 16384", required=False
     )
-    freq_lo_MHz = (
-        doc.Float(
-            "The lowest frequency value in a chunk, default is 400 MHz", required=False
-        ),
+    freq_lo_MHz = doc.Float(
+        "The lowest frequency value in a chunk, default is 400 MHz", required=False
     )
     freq_hi_MHz = doc.Float(
         "The highest frequency value in a chunk, default is 800 MHz", required=False
@@ -42,9 +40,6 @@ class FRBInjections:
     )
     gaussian_fwhm = doc.Float(
         "The FWHM (in MHz) for a gaussian spectrum modulation", required=False
-    )
-    distributor_url = doc.String(
-        "The url to add work to the mimic distributor", required=False
     )
     unique_id = doc.String(
         "The unique ID used to identify the injection", required=True
