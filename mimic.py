@@ -48,7 +48,7 @@ app.blueprint(swagger_blueprint)
 MIMIC_CONFIG = {
     "mimic_host": environ.get("MIMIC_HOST", default="0.0.0.0"),
     "mimic_port": environ.get("MIMIC_PORT", default="8003"),
-    "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
+    "frb_master_host": environ.get("FRB_MASTER_HOST", default="localhost"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
     "redis_host": environ.get("REDIS_HOST", default="0.0.0.0"),
     "redis_port": environ.get("REDIS_PORT", default="6379"),
@@ -88,7 +88,7 @@ async def generate_pulse(request):
     log.info("click_args: {}".format(click_args))
     for opt, arg in zip(click_options, click_args):
         arguments.append("--{}".format(opt)),
-        arguments.append(arg)
+        arguments.append("{}".format(arg))
     # Add frb master and redis url arguments
     arguments.append("--frb_master_url")
     arguments.append(
@@ -99,7 +99,7 @@ async def generate_pulse(request):
     arguments.append("--redis_host")
     arguments.append("{}".format(MIMIC_CONFIG["redis_host"]))
     arguments.append("--redis_port")
-    arguments.append(int(MIMIC_CONFIG["redis_port"]))
+    arguments.append("{}".format(MIMIC_CONFIG["redis_port"]))
     log.info(arguments)
     # Spawn simpulse job to generate an array on the cluster
     log.info(
