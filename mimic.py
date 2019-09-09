@@ -59,7 +59,6 @@ MIMIC_CONFIG = {
 # the server process begins
 @app.listener("before_server_start")
 async def setup(app, loop):
-    # TODO: setup redis db connection?
     pass
 
 
@@ -74,7 +73,8 @@ async def notify_server_started(app, loop):
 @doc.consumes(models.FRBInjections, location="body")
 async def generate_pulse(request):
     log.info("Beginning generate-pulse routine...")
-    # Unpack requested arguments
+    # Unpack requested arguments (a model for the pulse parameters 
+    # to be sent can be found in `models/models.py`)
     pulse_pars = request.json
     log.info("pulse_pars: {}".format(pulse_pars))
     # Setup the commands and arguments necessary for spawning the simpulse
@@ -89,31 +89,16 @@ async def generate_pulse(request):
     for opt, arg in zip(click_options, click_args):
         arguments.append("--{}".format(opt)),
         arguments.append("{}".format(arg))
-    # Add frb master and redis url arguments
-    arguments.append("--frb_master_url")
-    arguments.append(
-        "http://{}:{}/v1/code/beam-model/get-sensitivity".format(
-            MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
-        )
+    # Add frb master url argument
+    arguments.append("--frb_master_base_url")
+    frb_master_base_url = "http://{}:{}".format(
+        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
     )
-    arguments.append("--redis_host")
-    arguments.append("{}".format(MIMIC_CONFIG["redis_host"]))
-    arguments.append("--redis_port")
-    arguments.append("{}".format(MIMIC_CONFIG["redis_port"]))
+    arguments.append(frb_master_base_url)
     log.info(arguments)
     # Spawn simpulse job to generate an array on the cluster
-    log.info(
-        "frb_master_url: {}".format(
-            "http://{}:{}".format(
-                MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
-            )
-        )
-    )
-    frbm = frb_master.FRBMaster(
-        base_url="http://{}:{}".format(
-            MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
-        )
-    )
+    log.info("frb_master_base_url: {}".format(frb_master_base_url))
+    frbm = frb_master.FRBMaster(base_url=frb_master_base_url)
     await frbm.swarm.spawn_job(
         image_name=image_name,
         command=command,

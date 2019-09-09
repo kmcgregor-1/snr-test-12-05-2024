@@ -9,15 +9,15 @@ class FRBInjections:
         "Number of frequency samples per chunk, default is 16384", required=False
     )
     freq_lo_MHz = doc.Float(
-        "The lowest frequency value in a chunk, default is 400 MHz", required=False
+        "The lowest frequency value in a chunk, default is 400.1953125 MHz", required=False
     )
     freq_hi_MHz = doc.Float(
-        "The highest frequency value in a chunk, default is 800 MHz", required=False
+        "The highest frequency value in a chunk, default is 800.1953125 MHz", required=False
     )
     ra = doc.Float("J2000 right ascension in decimal degrees", required=True)
     dec = doc.Float("J2000 declination in decimal degrees", required=True)
     beam_no = doc.Integer("The beam number to inject into", required=True)
-    dm = doc.Float("The dm of the pulse to be injected.", required=True)
+    dm = doc.Float("The dm of the pulse to be injected", required=True)
     sm = doc.Float(
         "The scattering time at 1GHz in ms of the pulse to be generated", required=True
     )
@@ -30,9 +30,9 @@ class FRBInjections:
     spectral_index = doc.Float(
         "The spectral index of the pulse to be generated", required=True
     )
-    t_arrival = doc.Float(
-        "Arrival time of the pulse in seconds as freq -> infinity relative to an arbitrary origin",
-        required=False,
+    t_injection = doc.String(
+        "A datetime string in the form in ISO format (`%y-%m-%dT%H:%M:%SZ`) representing the injection time referenced to infinite frequency",
+        required=True,
     )
     gaussian_central_freq = doc.Float(
         "The central frequency (in MHz) for a gaussian spectrum modulation",
