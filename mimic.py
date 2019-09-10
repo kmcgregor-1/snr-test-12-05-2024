@@ -73,7 +73,7 @@ async def notify_server_started(app, loop):
 @doc.consumes(models.FRBInjections, location="body")
 async def generate_pulse(request):
     log.info("Beginning generate-pulse routine...")
-    # Unpack requested arguments (a model for the pulse parameters 
+    # Unpack requested arguments (a model for the pulse parameters
     # to be sent can be found in `models/models.py`)
     pulse_pars = request.json
     log.info("pulse_pars: {}".format(pulse_pars))
