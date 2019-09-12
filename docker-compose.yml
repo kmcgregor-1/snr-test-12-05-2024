@@ -9,33 +9,16 @@ services:
       - MIMIC_PORT=8003
       - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
-      - REDIS_HOST=mimic-redis
-      - REDIS_PORT=6379
       - DEBUG=0
     ports:
       - "8003:8003"
-    links:
-      - mimic-redis
     volumes:
       - /data/frb-archiver:/frb-archiver
-    depends_on:
-      - mimic-redis
     command: python -u mimic.py
     networks:
       mimic:
         aliases:
           - mimic-api
-  
-  mimic-redis:
-    image: redis:5
-    container_name: mimic-redis
-    # environment:
-    ports:
-      - "6379:6379"
-    networks:
-      mimic:
-        aliases:
-          - mimic-redis
 
 networks:
   mimic:

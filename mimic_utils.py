@@ -1,0 +1,67 @@
+from frb_common import beam_model
+import numpy as np
+
+
+def angular_separation(ra_1, dec_1, ra_2, dec_2):
+    """
+    A function to calculate the angular separation of two coordinate ra/dec
+    on the celestial sphere.
+
+    NOTE: if both the first and second ra and dec values are numpy arrays
+    representing numerous sources, the arrays should all be the same size.
+
+    INPUT:
+    ------
+
+    ra_1 : float or np.array
+        The ra coordinate(s) of the first source(s) in deg
+    
+    dec_1 : float or np.array
+        The dec coordinate(s) of the first source(s) in deg
+
+    ra_2 : float or np.array
+        The ra coordinate(s) of the second source(s) in deg
+    
+    dec_2 : float or np.array
+        The dec coordinate(s) of the second source(s) in deg
+    """
+    ra_1_r = ra_1*np.pi/180
+    ra_2_r = ra_2*np.pi/180
+    dec_1_r = dec_1*np.pi/180
+    dec_2_r = dec_2*np.pi/180
+    num_1 = (np.cos(dec_2_r)*np.sin(ra_2_r - ra_1_r))**2
+    num_2 = (np.cos(dec_1_r)*np.sin(dec_2_r) - np.sin(dec_1_r)*np.cos(dec_2_r)*np.cos(ra_2_r - ra_1_r))**2
+    num = np.sqrt(num_1 + num_2)
+    den = np.sin(dec_1_r)*np.sin(dec_2_r) + np.cos(dec_1_r)*np.cos(dec_2_r)*np.cos(ra_2_r-ra_1_r)
+    th = (180/np.pi)*(np.arctan(num/den))
+    return th
+
+
+# TODO: figure out the best way to prescribe potential side-lobe stuff. Don't
+# want this to get too complicated for now, though.
+def get_sensitive_beam(ra, dec, t_stamp):
+    """
+    A function to calculate which beams are sensitive to a given SNR threshold
+    """
+    current_bm = beam_model.current_model_class(beam_model.current_config)
+
+    # Create a list of all beams to feed the beam model
+    beams = np.arange(0, 256)
+    beams = np.hstack((beams, beams+1000, beams+2000, beams+3000))
+
+    # Get the position of the beams
+    bm_positions = current_bm.get_beam_positions(beams, freqs=current_bm.clamp_freq).squeeze()
+
+    # Turn the beam model position x, y pairs to ra, dec pairs
+    ra_dec = []
+    for bm_pos in bm_positions:
+        ra_dec.append(current_bm.get_equatorial_from_position(bm_pos[0], bm_pos[1], t_stamp))
+    ra_dec = np.array(ra_dec)
+    ra_beams = ra_dec[:,0]
+    dec_beams = ra_dec[:,1]
+
+    # Find the closest beam to the ra, dec of the source
+    separation = angular_separation(ra_beams, dec_beams, ra, dec)
+    closest_beam = beams[np.argmin(separation)]
+
+    return closest_beam

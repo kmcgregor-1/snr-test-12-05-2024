@@ -1,5 +1,6 @@
 # build image
-FROM python:3.6-slim AS build-img
+FROM chimefrb/frb-common:latest
+LABEL maintainer="CHIME/FRB Collaboration"
 
 # set the $(HOME) environment variable
 ENV HOME /usr

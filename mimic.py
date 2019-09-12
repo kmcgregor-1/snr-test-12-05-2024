@@ -26,7 +26,7 @@ import uuid
 from models import models
 
 # CHIME/FRB API
-from chime_frb_api import distributor, frb_master
+from chime_frb_api import frb_master
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -48,10 +48,8 @@ app.blueprint(swagger_blueprint)
 MIMIC_CONFIG = {
     "mimic_host": environ.get("MIMIC_HOST", default="0.0.0.0"),
     "mimic_port": environ.get("MIMIC_PORT", default="8003"),
-    "frb_master_host": environ.get("FRB_MASTER_HOST", default="localhost"),
+    "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
-    "redis_host": environ.get("REDIS_HOST", default="0.0.0.0"),
-    "redis_port": environ.get("REDIS_PORT", default="6379"),
 }
 
 
@@ -81,7 +79,7 @@ async def generate_pulse(request):
     # container
     image_name = "chimefrb/simpulse:latest"
     command = "python"
-    arguments = ["-u", "/simpulse/generate_pulse.py", "run"]
+    arguments = ["-u", "/simpulse/generate_pulse.py"]
     click_options = list(pulse_pars.keys())
     click_args = list(pulse_pars.values())
     log.info("click_options: {}".format(click_options))
@@ -90,16 +88,16 @@ async def generate_pulse(request):
         arguments.append("--{}".format(opt)),
         arguments.append("{}".format(arg))
     # Add frb master url argument
-    arguments.append("--frb_master_base_url")
+    # arguments.append("--frb_master_base_url")
     frb_master_base_url = "http://{}:{}".format(
         MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
     )
-    arguments.append(frb_master_base_url)
+    # arguments.append(frb_master_base_url)
     log.info(arguments)
     # Spawn simpulse job to generate an array on the cluster
     log.info("frb_master_base_url: {}".format(frb_master_base_url))
     frbm = frb_master.FRBMaster(base_url=frb_master_base_url)
-    await frbm.swarm.spawn_job(
+    frbm.swarm.spawn_job(
         image_name=image_name,
         command=command,
         arguments=arguments,
