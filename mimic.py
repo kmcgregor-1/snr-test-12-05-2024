@@ -48,6 +48,8 @@ app.blueprint(swagger_blueprint)
 MIMIC_CONFIG = {
     "mimic_host": environ.get("MIMIC_HOST", default="0.0.0.0"),
     "mimic_port": environ.get("MIMIC_PORT", default="8003"),
+    "simpulse_host": environ.get("SIMPULSE_HOST", default="0.0.0.0"),
+    "simpulse_port": environ.get("SIMPULSE_PORT", default="8004"),
     "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
 }
@@ -75,42 +77,22 @@ async def generate_pulse(request):
     # to be sent can be found in `models/models.py`)
     pulse_pars = request.json
     log.info("pulse_pars: {}".format(pulse_pars))
-    # Setup the commands and arguments necessary for spawning the simpulse
-    # container
-    image_name = "chimefrb/simpulse:latest"
-    command = "python"
-    arguments = ["-u", "/simpulse/generate_pulse.py"]
-    click_options = list(pulse_pars.keys())
-    click_args = list(pulse_pars.values())
-    log.info("click_options: {}".format(click_options))
-    log.info("click_args: {}".format(click_args))
-    for opt, arg in zip(click_options, click_args):
-        arguments.append("--{}".format(opt)),
-        arguments.append("{}".format(arg))
-    # Add frb master url argument
-    # arguments.append("--frb_master_base_url")
-    frb_master_base_url = "http://{}:{}".format(
-        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
+    # Make a request to the set of simpulse containers running on the cluster
+    # as a part of the injections stack to inject a pulse
+    simpulse_url = "http://{}:{}/inject-pulse".format(
+        MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
     )
-    # arguments.append(frb_master_base_url)
-    log.info(arguments)
-    # Spawn simpulse job to generate an array on the cluster
-    log.info("frb_master_base_url: {}".format(frb_master_base_url))
-    frbm = frb_master.FRBMaster(base_url=frb_master_base_url)
-    frbm.swarm.spawn_job(
-        image_name=image_name,
-        command=command,
-        arguments=arguments,
-        job_name="simpulse-{}".format(pulse_pars["unique_id"]),
-    )
+    requests.post(simpulse_url, json=pulse_pars)
     return json(pulse_pars)
 
 
+# Check the configuration of the application
 @app.get("/get-config", strict_slashes=True)
 async def get_config(request):
     return json(MIMIC_CONFIG)
 
 
+# Run the application on the specified host:port URL
 if __name__ == "__main__":
     mimic_host = "{}".format(MIMIC_CONFIG["mimic_host"])
     mimic_port = int(MIMIC_CONFIG["mimic_port"])
