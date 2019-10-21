@@ -7,13 +7,16 @@ services:
     environment:
       - MIMIC_HOST=0.0.0.0
       - MIMIC_PORT=8003
-      - SIMPULSE_HOST=0.0.0.0
-      - MIMICE_PORT=8004
-      - FRB_MASTER_HOST=frb-vsop.chime
+      - SIMPULSE_HOST=mimic-simpulse
+      - SIMPULSE_PORT=8004
+      - FRB_MASTER_HOST=0.0.0.0
       - FRB_MASTER_PORT=8001
       - DEBUG=0
     ports:
       - "8003:8003"
+      - "8001:8001"
+    links:
+      - mimic-simpulse
     volumes:
       - /data/frb-archiver:/frb-archiver
     command: python -u mimic.py
@@ -26,9 +29,10 @@ services:
     image: chimefrb/simpulse:latest
     container_name: mimic-simpulse
     ports:
-     - "8004:8004"
+      - "8004:8004"
+      - "8001:8001"
     volumes:
-     - /data/frb-archiver:/frb-archiver
+      - /data/frb-archiver:/frb-archiver
     command: python -u simpulse_app.py
     networks:
       mimic:
