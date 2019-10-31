@@ -28,6 +28,9 @@ from models import models
 # CHIME/FRB API
 from chime_frb_api import frb_master
 
+# Utilities for mimic API
+from mimic_utils import get_bonsai_variances
+
 # Logging Config
 LOGGING_CONFIG = {}
 logging_format = "[%(asctime)s] %(process)d-%(levelname)s "
@@ -54,6 +57,7 @@ MIMIC_CONFIG = {
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
 }
 
+master = frb_master.FRBMaster("http://{}:{}".format(MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]))
 
 # Listener to ensure everything is properly set up for mimic to work before
 # the server process begins
@@ -84,6 +88,15 @@ async def generate_pulse(request):
     )
     requests.post(simpulse_url, json=pulse_pars)
     return json(pulse_pars)
+
+
+@app.route("/test-get-variances", methods=["POST"], strict_slashes=True)
+@doc.consumes(models.FRBInjections, location="body")
+async def get_variances(request):
+    log.info("Testing getting variances...")
+    test = get_bonsai_variances()
+    log.info("test from get_variances: {}".format(test))
+    return json(test)
 
 
 # Check the configuration of the application

@@ -7,6 +7,8 @@ from astropy import units as u
 from astropy.coordinates import SkyCoord
 import ephem
 
+from ch_frb_l1.rpc_client import RpcClient
+from ch_frb_api import frb_master
 
 def angular_separation(ra_1, dec_1, ra_2, dec_2):
     """
@@ -100,3 +102,23 @@ def get_sensitive_beam(ra, dec, t_stamp):
     avg_sensitivity = np.mean(sensitivities)
 
     return closest_beam, avg_sensitivity
+
+def get_bonsai_variances(beam_no, master):
+    '''
+    A function to retrieve the bonsai variances from the L1 node via rpc_client
+    for the given beam number.
+    '''
+    print("Retrieving rpc_server address for beam {}...".format(beam_no))
+    rpc_server = master.parameters.get_beam_info(beam_no)["rpc_server"]
+    # Use the "heavy" rpc port for retrieving variances
+    if rpc_server.endswith("5555"):
+        rpc_server = rpc_server.replace("5555", "5556")
+    print("rpc_server: {}".format(rpc_server))
+    
+    servers = {"get-variances-test": rpc_server}
+    client = RpcClient(servers=servers)
+    resp = client.get_bonsai_variances()
+    print("Get variances response: {}".format(resp))
+    print("resp json: {}".format(resp.json()))
+    return resp.json()
+
