@@ -2,7 +2,7 @@ version: '3'
 
 services:
   mimic-api:
-    image: chimefrb/mimic:latest
+    image: chimefrb/mimic:develop
     container_name: mimic-api
     environment:
       - MIMIC_HOST=0.0.0.0
@@ -14,7 +14,6 @@ services:
       - DEBUG=0
     ports:
       - "8003:8003"
-      - "8001:8001"
     links:
       - mimic-simpulse
     volumes:
@@ -30,7 +29,6 @@ services:
     container_name: mimic-simpulse
     ports:
       - "8004:8004"
-      - "8001:8001"
     volumes:
       - /data/frb-archiver:/frb-archiver
     command: python -u simpulse_app.py

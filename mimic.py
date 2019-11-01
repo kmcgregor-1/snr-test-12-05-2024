@@ -94,7 +94,7 @@ async def generate_pulse(request):
 @doc.consumes(models.FRBInjections, location="body")
 async def get_variances(request):
     log.info("Testing getting variances...")
-    test = get_bonsai_variances()
+    test = get_bonsai_variances(8, master)
     log.info("test from get_variances: {}".format(test))
     return json(test)
 
