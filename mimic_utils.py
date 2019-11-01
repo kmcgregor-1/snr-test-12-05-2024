@@ -8,7 +8,7 @@ from astropy.coordinates import SkyCoord
 import ephem
 
 from ch_frb_l1.rpc_client import RpcClient
-from ch_frb_api import frb_master
+from chime_frb_api import frb_master
 
 def angular_separation(ra_1, dec_1, ra_2, dec_2):
     """

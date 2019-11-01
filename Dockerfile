@@ -29,5 +29,5 @@ RUN set -ex \
         /usr/share/doc-base
 
 # get ch-frb-l1-utils dependencies
-WORKDIR /mimic/ch_frb_l1
-COPY --from=0 /ch_frb_l1_utls/ch_frb_l1/ .
+#WORKDIR /mimic/ch_frb_l1
+#COPY --from=0 /ch_frb_l1_utls/ch_frb_l1/ .
