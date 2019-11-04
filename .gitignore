@@ -108,3 +108,6 @@ venv.bak/
 
 # File I use to just test API stuff
 mimic-test.py
+
+# testing variances with plots
+test_variances.png

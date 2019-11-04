@@ -117,8 +117,6 @@ def get_bonsai_variances(beam_no, master):
     
     servers = {"get-variances-test": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.get_bonsai_variances()
-    print("Get variances response: {}".format(resp))
-    print("resp json: {}".format(resp.json()))
-    return resp.json()
+    variances = client.get_bonsai_variances()
+    return variances
 
