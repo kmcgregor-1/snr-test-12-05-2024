@@ -9,7 +9,7 @@ services:
       - MIMIC_PORT=8003
       - SIMPULSE_HOST=mimic-simpulse
       - SIMPULSE_PORT=8004
-      - FRB_MASTER_HOST=0.0.0.0
+      - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
       - DEBUG=0
     ports:
@@ -18,9 +18,10 @@ services:
       - mimic-simpulse
     volumes:
       - /data/frb-archiver:/frb-archiver
+      - /home/marcusmerryfield/mimic:/mimic
     command: python -u mimic.py
     networks:
-      mimic:
+      network_merry:
         aliases:
           - mimic-api
 
@@ -31,11 +32,12 @@ services:
       - "8004:8004"
     volumes:
       - /data/frb-archiver:/frb-archiver
+      - /home/marcusmerryfield/simpulse:/simpulse
     command: python -u simpulse_app.py
     networks:
-      mimic:
+      network_merry:
         aliases:
           - mimic-simpulse 
 
 networks:
-  mimic:
+  network_merry:

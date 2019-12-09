@@ -50,10 +50,3 @@ class FRBInjections:
     gaussian_fwhm = doc.Float(
         "The FWHM (in MHz) for a gaussian spectrum modulation", required=False
     )
-    unique_id = doc.String(
-        "The unique ID used to identify the injection", required=True
-    )
-    frb_master_base_url = doc.String(
-        "The base url used to access various frb-master API endpoints", 
-        required=False
-    )
