@@ -1,0 +1,83 @@
+version: '3.4'
+
+services:
+  mimic:
+    image: chimefrb/mimic:latest
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role != manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 5
+        window: 30s
+      resources:
+        reservations:
+          cpus: '1'
+          memory: 128M
+        limits:
+          cpus: '1'
+          memory: 256M
+    environment:
+      - MIMIC_HOST=0.0.0.0
+      - MIMIC_PORT=8003
+      - SIMPULSE_HOST=mimic-simpulse
+      - SIMPULSE_PORT=8004
+      - FRB_MASTER_HOST=frb-vsop.chime
+      - FRB_MASTER_PORT=8001
+      - DEBUG=0
+    ports:
+      - "8003:8003"
+    volumes:
+      - frb-archiver:/frb-archiver
+    command: mimic/mimic.py
+    networks:
+      overlay_network:
+        aliases:
+          - mimic-api
+
+  simpulse:
+    image: chimefrb/simpulse:latest
+    deploy:
+      replicas: 4
+      placement:
+        constraints:
+          - node.role != manager
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 5
+        window: 30s
+      resources:
+        reservations:
+          cpus: '1'
+          memory: 128M
+        limits:
+          cpus: '1'
+          memory: 256G
+    ports:
+      - "8004:8004"
+    volumes:
+      - frb-archiver:/frb-archiver
+    command: simpulse/simpulse_app.py
+    networks:
+      overlay_network:
+        aliases:
+          - mimic-simpulse
+
+# Mount overlay external swarm-network
+networks:
+  overlay_network:
+    external:
+      name: swarm-attachable-network
+
+# Mount the frb-archiver over NFS
+volumes:
+  frb-archiver:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: nfsvers=4.0,noatime,nodiratime,soft,addr=10.5.2.21,rw
+      device: ":/zfsPool0/"
