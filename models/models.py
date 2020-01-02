@@ -9,37 +9,29 @@ from sanic_openapi import doc
 # pulse generation endpoint.
 
 class FRBInjections:
-    nt = doc.Integer(
-        "Number of time samples per chunk, default is 1024", required=False,
+    timeout_sec = doc.Float(
+        "Timeout for retiring injection, default 300s.", required=False
     )
-    nfreq = doc.Integer(
-        "Number of frequency samples per chunk, default is 16384", required=False
-    )
-    freq_lo_MHz = doc.Float(
-        "The lowest frequency value in a chunk, default is 400.1953125 MHz",
-        required=False,
-    )
-    freq_hi_MHz = doc.Float(
-        "The highest frequency value in a chunk, default is 800.1953125 MHz",
-        required=False,
-    )
+    injection_program = doc.String("Name of the injection program", required=False)
+    injection_program_id = doc.String("ID within the injection program", required=False)
     ra = doc.Float("J2000 right ascension in decimal degrees", required=True)
     dec = doc.Float("J2000 declination in decimal degrees", required=True)
     beam_no = doc.Integer("The beam number to inject into", required=True)
     dm = doc.Float("The dm of the pulse to be injected", required=True)
-    sm = doc.Float(
+    tau_1_ghz = doc.Float(
         "The scattering time at 1GHz in ms of the pulse to be generated", required=True
     )
-    width = doc.Float(
-        "The width of the pulse to be generated, in s", required=True
+    pulse_width_ms = doc.Float(
+        "The width of the pulse to be generated, in ms", required=True
     )
+    snr = doc.Float("Injected SNR over the band", required=False)
     fluence = doc.Float(
         "The fluence of the pulse to be generated in units * s", required=True
     )
     spindex = doc.Float(
         "The spectral index of the pulse to be generated", required=True
     )
-    t_injection = doc.String(
+    injection_time = doc.String(
         "A datetime string in the form in ISO format (`%y-%m-%dT%H:%M:%SZ`) representing the desired UTC injection time referenced to infinite frequency",
         required=True,
     )
