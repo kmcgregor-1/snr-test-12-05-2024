@@ -106,28 +106,26 @@ def get_frame0_time(url="http://carillon.chime:54321/get-frame0-time"):
     return frame0_time
 
 
-def timestamp2fpga(time, frame0_ctime):
-    """
-    Returns the fpga frame number for a given timestamp and frame0 ctime.
-
-    INPUT:
-    ------
-
-    time : datetime
-        The timestamp to turn to an FPGA frame number
-
-    frame0_ctime : datetime
-        The frame0 ctime with which to correct the timestamp
-
-    OUTPUT:
-    -------
-
-    fpga_time : int
-        The FPGA number corresponding to `time`
-    """
-    time = time - timedelta(microseconds=frame0_ctime)
-    time_us = time.timestamp() * 1e6
-    fpga_time = int(time_us / 2.56)
+def timestamp2fpga(time, frame0_ctime): 
+    """ 
+    Returns the fpga frame number for a given timestamp and frame0 ctime. 
+  
+    INPUT: 
+    ------ 
+  
+    time : datetime 
+        The timestamp to turn to an FPGA frame number 
+  
+    frame0_ctime : datetime 
+        The frame0 ctime with which to correct the timestamp 
+  
+    OUTPUT: 
+    ------- 
+  
+    fpga_time : int 
+        The FPGA number corresponding to `time` 
+    """ 
+    fpga_time = int((time - frame0_ctime).astype(int) / 2.56) 
     return fpga_time
 
 
@@ -176,18 +174,25 @@ async def generate_pulse(request):
 
     # Determine the fpga frame number for the injection
     t_injection = pulse_pars["injection_time"]
-    t_injection = datetime.strptime(t_injection, date_format) 
+    t_injection = datetime.strptime(t_injection, date_format)
+    t_injection_np = np.datetime64(t_injection)
+    
+    # Set fpga0 of the injection time
+    frame0_ctime = get_frame0_time()
+    fpga0_injection = timestamp2fpga(t_injection_np, frame0_ctime)
+    pulse_pars["timestamp_fpga_injection"] = fpga0_injection
     
     # Determine the expected detection time
     dm_sweep_s = dm_sweep(pulse_pars["dm"])
     t_expected = t_injection + timedelta(seconds=dm_sweep_s)
+    t_expected_np = np.datetime64(t_expected)
     t_expected_str = datetime.strftime(t_expected, date_format)
     pulse_pars["t_expected"] = t_expected_str
     
     # Set fpga0 for the expected arrival
     frame0_ctime = get_frame0_time()
-    fpga0 = timestamp2fpga(t_expected, frame0_ctime)
-    pulse_pars["timestamp_fpga"] = fpga0
+    fpga0_expected = timestamp2fpga(t_expected_np, frame0_ctime)
+    pulse_pars["timestamp_fpga_expected"] = fpga0_expected
 
     # Set the frb master url for use in the simpulse container
     pulse_pars["frb_master_base_url"] = frb_master_base_url
@@ -206,7 +211,7 @@ async def generate_pulse(request):
         injection_dict = {
           "timeout_sec": pulse_pars["timeout_sec"],
           "injection_time": pulse_pars["injection_time"],
-          "timestamp_fpga": pulse_pars["timestamp_fpga"],
+          "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
           "pulse_width_ms": pulse_pars["pulse_width_ms"],
           "dm": pulse_pars["dm"],
           "bandwidth": 0,
