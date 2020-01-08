@@ -56,7 +56,7 @@ services:
           memory: 128M
         limits:
           cpus: '1'
-          memory: 256G
+          memory: 16G
     ports:
       - "8004:8004"
     volumes:
