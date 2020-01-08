@@ -6,9 +6,9 @@ services:
     container_name: mimic-api
     environment:
       - MIMIC_HOST=0.0.0.0
-      - MIMIC_PORT=8003
+      - MIMIC_PORT=8220
       - SIMPULSE_HOST=mimic-simpulse
-      - SIMPULSE_PORT=8004
+      - SIMPULSE_PORT=8221
       - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
       - DEBUG=0
