@@ -22,14 +22,14 @@ services:
           memory: 256M
     environment:
       - MIMIC_HOST=0.0.0.0
-      - MIMIC_PORT=8003
+      - MIMIC_PORT=8220
       - SIMPULSE_HOST=mimic-simpulse
-      - SIMPULSE_PORT=8004
+      - SIMPULSE_PORT=8221
       - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
       - DEBUG=0
     ports:
-      - "8003:8003"
+      - "8220:8220"
     volumes:
       - frb-archiver:/frb-archiver
     command: mimic/mimic.py
@@ -58,7 +58,7 @@ services:
           cpus: '1'
           memory: 16G
     ports:
-      - "8004:8004"
+      - "8221:8221"
     volumes:
       - frb-archiver:/frb-archiver
     command: simpulse/simpulse_app.py
