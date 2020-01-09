@@ -32,7 +32,7 @@ services:
       - "8220:8220"
     volumes:
       - frb-archiver:/frb-archiver
-    command: mimic/mimic.py
+    command: python /mimic/mimic.py
     networks:
       overlay_network:
         aliases:
@@ -41,7 +41,7 @@ services:
   simpulse:
     image: chimefrb/simpulse:latest
     deploy:
-      replicas: 4
+      replicas: 1
       placement:
         constraints:
           - node.role != manager
@@ -61,7 +61,7 @@ services:
       - "8221:8221"
     volumes:
       - frb-archiver:/frb-archiver
-    command: simpulse/simpulse_app.py
+    command: python /simpulse/simpulse_app.py
     networks:
       overlay_network:
         aliases:
