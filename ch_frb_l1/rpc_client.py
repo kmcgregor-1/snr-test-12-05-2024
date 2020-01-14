@@ -6,10 +6,12 @@ import numpy as np
 
 """
 Python client for the L1 RPC service.
+
 The RPC service is fully asynchronous; each request sends an integer
 "token", and all replies to that query include the token.  Thus it is
 possible to send multiple requests and then later retrieve the
 results.
+
 This client can talk to multiple RPC servers at once.
 """
 
@@ -18,8 +20,10 @@ class AssembledChunk(object):
     """
     This class represents an "assembled chunk" of CHIME/FRB intensity
     data read from a msgpack-format file.
+
     You probably want to use *read_msgpack_file* to create one of
     these, and then use *decode* to produce arrays of Intensity and Weights.
+
     Note that rf_pipelines and bonsai assume a frequency ordering of
     high-to-low, so *intensities*[0,0] is the intensity for the first time
     sample and highest frequency (800 MHz).
@@ -300,14 +304,17 @@ class InjectData(object):
           offset (ie, time offset in ~ milliseconds) when data for this frequency should
           be injected.
         *data*: list of numpy arrays, one per frequency; the data to be injected.
+
         This is a hybrid sparse representation:
         - every frequency is assumed to be represented
         - each frequency can have a different number of samples (including zero),
           and starts at a different time offset.
+
         Frequency index *f* will get a set of samples injected
         starting at time sample *s0 + sample_offset[f]*, where *s0* is
         *fpga0* converted to a sample number.  The data in *data[f]*
         will be injected.
+
         Note that this class doesn't care whether data are ordered with the lowest
         frequency first or last in the array.
         """
@@ -359,9 +366,12 @@ class RpcClient(object):
         *servers*: a dict of [key, address] entries, where each
           *address* is a string address of an RPC server: eg,
           'tcp://localhost:5555'.
+
         *context*: if non-None: the ZeroMQ context in which to create
            my socket.
+
         *identity*: (ignored; here for backward-compatibility)
+
         NOTE throughout this class that *timeout* is in *milliseconds*!
         """
         if context is None:
@@ -475,6 +485,7 @@ class RpcClient(object):
     ):
         """
         beam=0 means send all beams handled by this node.
+
         If beam != 0, then beam_offset is the destination beam number (not offset)
         """
         if servers is None:
@@ -515,11 +526,14 @@ class RpcClient(object):
         Sends data to be injected.  The beam number, time, and data
         are in the *inj* data structure.  Please see the *InjectData*
         class for a detailed explanation of that data structure.
+
         *freq_low_to_high*: boolean, required.  If True, frequencies in *inj*
         are assumed to be ordered from lowest frequency to highest frequency.
         This is the order returned by simpulse by default.
+
         (Note that rf_pipelines and bonsai assume high-to-low frequency
         ordering.)
+
         """
         if servers is None:
             servers = self.servers.keys()
@@ -545,6 +559,7 @@ class RpcClient(object):
         nfreq=16384,
         fpga_counts_per_sample=384,
         fpga_period=2.56e-6,
+        spectral_modulation=None,
         **kwargs
     ):
         """
@@ -565,30 +580,29 @@ class RpcClient(object):
         # convert sparse_data into a list of numpy arrays (one per freq)
         data = []
         ntotal = 0
-        for n in sparse_n:
-            data.append(sparse_data[ntotal : ntotal + n])
-            ntotal += n
+        if spectral_modulation is not None:
+            if len(spectral_modulation) != nfreq:
+                raise RuntimeError(
+                    "spectral_modulation, if given, must be an array with length nfreq"
+                )
+            for i, n in enumerate(sparse_n):
+                data.append(sparse_data[ntotal : ntotal + n] * spectral_modulation[i])
+            # Normalize the fluence to the value from simpulse after modulation
+            data_np = np.hstack(data)
+            factor = sp.fluence / data_np.sum()
+            for i in range(len(data)):
+                for j in range(len(data[i])):
+                    data[i][j] *= factor
+
+        else:
+            for n in sparse_n:
+                data.append(sparse_data[ntotal : ntotal + n])
+                ntotal += n
         fpga_offset = int(fpga0 + (t0 / fpga_period))
         injdata = InjectData(beam, 0, fpga_offset, sparse_i0, data)
         # Simpulse orders frequencies low to high.
         freq_low_to_high = True
         return self.inject_data(injdata, freq_low_to_high, **kwargs)
-
-    def get_bonsai_variances(self, beams=[], servers=None, wait=True, timeout=-1):
-        if servers is None:
-            servers = self.servers.keys()
-        tokens = []
-        for k in servers:
-            self.token += 1
-            req = msgpack.packb(["get_bonsai_variances", self.token])
-            args = msgpack.packb(beams)
-            tokens.append(self.token)
-            self.sockets[k].send(req + args)
-        if not wait:
-            return tokens
-        parts = self.wait_for_tokens(tokens, timeout=timeout)
-        # We expect one message part for each token.
-        return [msgpack.unpackb(p[0]) if p is not None else None for p in parts]
 
     ## the acq_beams should perhaps be a list of lists of beam ids,
     ## one list per L1 server.
@@ -677,13 +691,16 @@ class RpcClient(object):
     ):
         """
         Asks the RPC servers to write a set of chunks to disk.
+
         *beams*: list of integer beams to write to disk
         *min_fgpa*, *max_fpga*: range of FPGA-counts to write
         *filename_pattern*: printf filename pattern
         *priority*: of writes.
+
         When requesting a sweep (NOT CURRENTLY IMPLEMENTED!):
         *dm*, *dm_error*: floats, DM and uncertainty of the sweep to request
         *sweep_width*: float, range in seconds to retrieve around the sweep
+
         *frequency_binning*: int, the factor by which to bin frequency
          data before writing.
         
@@ -741,11 +758,15 @@ class RpcClient(object):
         return self.wait_for_all_writes(chunklists, tokens, timeout=timeout)
 
     def wait_for_all_writes(self, chunklists, tokens, timeout=-1):
-        ## Wait for notification that all writes from a write_chunks
-        ## call have completed.
+        """
+        Wait for notification that all writes from a write_chunks
+        call have completed.
+
+        *timeout* is in milliseconds.
+        """
         results = []
         if timeout > 0:
-            t0 = time.time()
+            t0 = 1000.0 * time.time()
         for token, chunklist in zip(tokens, chunklists):
             if chunklist is None:
                 # Did not receive a reply from this server.
@@ -758,7 +779,7 @@ class RpcClient(object):
                 )
                 # adjust timeout
                 if timeout > 0:
-                    tnow = time.time()
+                    tnow = 1000.0 * time.time()
                     timeout = max(0, t0 + timeout - tnow)
                     t0 = tnow
                 if p is None:
@@ -778,6 +799,7 @@ class RpcClient(object):
         """
         Asks the RPC servers for the status of a given filename whose
         write was requested by a write_chunks request.
+
         Returns (status, error_message).
         """
         if servers is None:
@@ -845,6 +867,7 @@ class RpcClient(object):
     def get_masked_frequencies(self, servers=None, wait=True, timeout=-1):
         """
         Deprecated; prefer get_summed_masked_frequencies.
+
         Returns the most recent mask stats for all beams and places in
         the RFI chain.
         """
@@ -879,12 +902,15 @@ class RpcClient(object):
         """
         Returns summed statistics for the given range of times (in
         FPGAcounts units) from *fpgamin* to *fpgamax*.
+
         If *beam* is specified, returns only that beam; otherwise, all
         beams.
+
         *where*: where in the RFI pipeline to retrieve stats from.  In
          production, we typically have only "before_rfi" and
          "after_rfi" available.  This is before and after the L1 RFI
          chain.
+
         The return value is a list of *SummedMaskedFrequencies* objects.
         """
         fpgamin = int(fpgamin)
@@ -951,8 +977,10 @@ class RpcClient(object):
     def _receive(self, timeout=-1):
         """
         Receives >=1 replies from servers.
+
         *timeout* in milliseconds.  timeout=0 means only read
          already-queued messages.  timeout=-1 means wait forever.
+
         Returns True if >1 messages were received.
         """
 
@@ -1004,7 +1032,10 @@ class RpcClient(object):
         """
         Retrieves results for the given *tokens*, possibly waiting for
         servers to reply.
+
         Returns a list of result messages, one for each *token*.
+
+        *timeout* is in milliseconds.
         """
 
         self.debug("Waiting for tokens (timeout", timeout, "):", tokens)
@@ -1014,7 +1045,8 @@ class RpcClient(object):
             sockets = {}
         todo = [token for token in tokens]
         if timeout > 0:
-            t0 = time.time()
+            # note: time.time() is in seconds.
+            t0 = 1000.0 * time.time()
         while len(todo):
             self.debug("Still waiting for tokens:", todo)
             done = []
@@ -1038,7 +1070,7 @@ class RpcClient(object):
                     break
                 # adjust timeout
                 if timeout > 0:
-                    tnow = time.time()
+                    tnow = 1000.0 * time.time()
                     timeout = max(0, t0 + timeout - tnow)
                     t0 = tnow
         self.debug("Results:", results)
@@ -1197,16 +1229,16 @@ if __name__ == "__main__":
         help="Inject a simpulse pulse",
     )
     parser.add_argument(
-        "--variances",
-        action="store_true",
-        default=False,
-        help="Request Bonsai input variance estimates",
-    )
-    parser.add_argument(
         "--masked-freqs",
         action="store_true",
         default=False,
         help="Send request for masked frequencies history",
+    )
+    parser.add_argument(
+        "--timeout",
+        default=10000,
+        type=float,
+        help="Set timeout (in milliseconds) for all RPCs.  -1 to wait forever.",
     )
     parser.add_argument(
         "ports", nargs="*", help="Addresses or port numbers of RPC servers to contact"
@@ -1238,8 +1270,10 @@ if __name__ == "__main__":
 
     doexit = False
 
+    kwa = dict(timeout=opt.timeout)
+
     if opt.list:
-        chunks = client.list_chunks()
+        chunks = client.list_chunks(**kwa)
         print("Received chunk list:", len(chunks))
         for chunklist in chunks:
             for beam, f0, f1, where in chunklist:
@@ -1247,7 +1281,7 @@ if __name__ == "__main__":
         doexit = True
 
     if opt.stats:
-        stats = client.get_statistics(timeout=10)
+        stats = client.get_statistics(**kwa)
         for s, server in zip(stats, servers.values()):
             print("", server)
             if s is None:
@@ -1263,7 +1297,7 @@ if __name__ == "__main__":
         doexit = True
 
     if opt.max_fpga:
-        fpgas = client.get_max_fpga_counts(timeout=10)
+        fpgas = client.get_max_fpga_counts(**kwa)
         for f, server in zip(fpgas, servers.values()):
             print("", server)
             if f is None:
@@ -1292,7 +1326,7 @@ if __name__ == "__main__":
             t1 = time.time()
             if t1 - t0 > opt.max_fpga_plot:
                 break
-            fpgas = client.get_max_fpga_counts(wait=True, timeout=3.0)
+            fpgas = client.get_max_fpga_counts(wait=True, **kwa)
             for f, server in zip(fpgas, servers.values()):
                 print("", server)
                 if f is None:
@@ -1403,8 +1437,12 @@ if __name__ == "__main__":
         results = client.get_bonsai_variances()
         print("Got results: type", type(results))
         print("Got", len(results), "weights and variances")
+
+        freqs = np.linspace(400, 800, 16384)
+
         plt.clf()
         # one per server
+        minvar = 1e3
         for variances in results:
             for b, w, v in variances:
                 print(
@@ -1421,18 +1459,33 @@ if __name__ == "__main__":
                 )
                 print("First weights:", w[:16])
                 print("First variances:", v[:16])
-                plt.plot(v, "-", label="Beam %i" % int(b))
+                v = np.array(list(reversed(v)))
+                nz, = np.nonzero(v > 0)
+                print("v", len(v), "freqs", len(freqs))
+                plt.plot(freqs, v, ".", label="Beam %i" % int(b))
+                if len(nz):
+                    minvar = min(minvar, min(v[nz]))
+        plt.yscale("symlog", linthreshy=minvar)
+        yl, yh = plt.ylim()
+        plt.ylim(-0.1 * minvar, yh)
+        plt.xlabel("Frequency (MHz)")
         plt.ylabel("Variances")
         plt.legend()
+        plt.title("Bonsai running variance estimates")
         plt.savefig("bonsai-variances.png")
 
         plt.clf()
         # one per server
         for variances in results:
             for b, w, v in variances:
-                plt.plot(w, ".", label="Beam %i" % int(b))
+                w = np.array(list(reversed(w)))
+                print("w", len(w), "freqs", len(freqs))
+                plt.plot(freqs, w, ".", label="Beam %i" % int(b))
+        plt.ylim(-0.1, 1.5)
         plt.ylabel("Weights")
+        plt.xlabel("Frequency (MHz)")
         plt.legend()
+        plt.title("Bonsai running weight estimates (unmasked fraction)")
         plt.savefig("bonsai-weights.png")
 
         doexit = True
@@ -1444,12 +1497,14 @@ if __name__ == "__main__":
             words = b.split(",")
             for w in words:
                 beams.append(int(w))
-        patterns = client.stream(opt.stream, opt.stream_base, opt.stream_meta, beams)
+        patterns = client.stream(
+            opt.stream, opt.stream_base, opt.stream_meta, beams, **kwa
+        )
         print("Streaming to:", patterns)
         doexit = True
 
     if opt.rate:
-        rates = client.get_packet_rate()
+        rates = client.get_packet_rate(**kwa)
         print("Received packet rates:")
         for r in rates:
             print("Got rate:", r)
@@ -1461,7 +1516,7 @@ if __name__ == "__main__":
         matplotlib.use("Agg")
         import pylab as plt
 
-        freqs = client.get_masked_frequencies()
+        freqs = client.get_masked_frequencies(**kwa)
         print("Received masked frequencies:")
         for f in freqs:
             print("  ", f)
@@ -1511,7 +1566,7 @@ if __name__ == "__main__":
             beams = [int(b, 10) for b in beams]
             f0 = int(f0, 10)
             f1 = int(f1, 10)
-            kwargs = {}
+            kwargs = kwa.copy()
             if opt.need_rfi:
                 kwargs.update(need_rfi=True)
             R = client.write_chunks(beams, f0, f1, fnpat, **kwargs)
@@ -1558,7 +1613,7 @@ if __name__ == "__main__":
         )
         inj = InjectData(beam, 0, fpga0, sample_offsets, data)
         freq_low_to_high = True
-        R = client.inject_data(inj, freq_low_to_high, wait=True)
+        R = client.inject_data(inj, freq_low_to_high, wait=True, **kwa)
         print("Results:", R)
 
         doexit = True
@@ -1589,12 +1644,10 @@ if __name__ == "__main__":
             spectral_index,
             undispersed_t,
         )
-        # fpga0 = 6780000000
-        fpga0 = 17730 * 1024 * 384
-        beam = 10008
-        # beam = 0
         # fpga0 = 0
-        R = client.inject_single_pulse(beam, sp, fpga0, wait=True, nfreq=nfreq)
+        beam = 10008
+        fpga0 = 17730 * 1024 * 384
+        R = client.inject_single_pulse(beam, sp, fpga0, wait=True, nfreq=nfreq, **kwa)
         print("Results:", R)
 
         doexit = True
@@ -1603,11 +1656,11 @@ if __name__ == "__main__":
         sys.exit(0)
 
     print("get_statistics()...")
-    stats = client.get_statistics(timeout=3000)
+    stats = client.get_statistics(**kwa)
     print("Got stats:", stats)
 
     print("list_chunks()...")
-    stats = client.list_chunks(timeout=3000)
+    stats = client.list_chunks(**kwa)
     print("Got chunks:", stats)
 
     print()
@@ -1622,18 +1675,18 @@ if __name__ == "__main__":
         minfpga,
         maxfpga,
         "chunk-beam(BEAM)-chunk(CHUNK)+(NCHUNK).msgpack",
-        timeout=3000,
+        **kwa
     )
     print("Got:", R)
 
     for r in R:
         servers = [r.server]
         print("Received", r, "from server:", r.server)
-        X = client.get_writechunk_status(r.filename, servers=servers)
+        X = client.get_writechunk_status(r.filename, servers=servers, **kwa)
         X = X[0]
         print("Result:", X)
 
-    print("Bogus result:", client.get_writechunk_status("nonesuch"))
+    print("Bogus result:", client.get_writechunk_status("nonesuch", **kwa))
 
     chunks, tokens = client.write_chunks(
         [77, 78],
@@ -1641,6 +1694,7 @@ if __name__ == "__main__":
         maxfpga,
         "chunk2-beam(BEAM)-chunk(CHUNK)+(NCHUNK).msgpack",
         waitAll=False,
+        **kwa
     )
     print("Got chunks:", chunks)
     for chlist in chunks:
@@ -1648,7 +1702,9 @@ if __name__ == "__main__":
             continue
         for chunk in chlist:
             print("Chunk:", chunk)
-            [R] = client.get_writechunk_status(chunk.filename, servers=[chunk.server])
+            [R] = client.get_writechunk_status(
+                chunk.filename, servers=[chunk.server], **kwa
+            )
             print("Status:", R)
     time.sleep(1)
     for chlist in chunks:
@@ -1656,7 +1712,9 @@ if __name__ == "__main__":
             continue
         for chunk in chlist:
             print("Chunk:", chunk)
-            [R] = client.get_writechunk_status(chunk.filename, servers=[chunk.server])
+            [R] = client.get_writechunk_status(
+                chunk.filename, servers=[chunk.server], **kwa
+            )
             print("Status:", R)
 
     if opt.log:
