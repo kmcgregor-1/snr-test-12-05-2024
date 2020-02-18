@@ -37,8 +37,12 @@ class FRBInjections:
     )
     gaussian_central_freq = doc.Float(
         "The central frequency (in MHz) for a gaussian spectrum modulation",
-        required=False,
+        required=False
     )
     gaussian_fwhm = doc.Float(
         "The FWHM (in MHz) for a gaussian spectrum modulation", required=False
+    )
+    plot = doc.Boolean(
+        "A boolean stating whether you want to make a plot of the injected pulse into an array of zeroes",
+        required=False
     )

@@ -60,7 +60,11 @@ MIMIC_CONFIG = {
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
 }
 
-master = frb_master.FRBMaster("http://{}:{}".format(MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]))
+master = frb_master.FRBMaster(
+    "http://{}:{}".format(
+        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
+    )
+)
 
 
 #############
@@ -106,7 +110,7 @@ def get_frame0_time(url="http://carillon.chime:54321/get-frame0-time"):
     return frame0_time
 
 
-def timestamp2fpga(time, frame0_ctime): 
+def timestamp2fpga(time, frame0_ctime):
     """ 
     Returns the fpga frame number for a given timestamp and frame0 ctime. 
   
@@ -124,14 +128,15 @@ def timestamp2fpga(time, frame0_ctime):
   
     fpga_time : int 
         The FPGA number corresponding to `time` 
-    """ 
-    fpga_time = int((time - frame0_ctime).astype(int) / 2.56) 
+    """
+    fpga_time = int((time - frame0_ctime).astype(int) / 2.56)
     return fpga_time
 
 
 def dm_sweep(dm):
     dt = k_DM * (1 / 400 ** 2 - 1 / np.inf ** 2) * dm
     return dt
+
 
 #####################
 # MIMIC APPLICATION #
@@ -157,15 +162,15 @@ async def notify_server_started(app, loop):
 async def generate_pulse(request):
     log.info("Beginning generate-pulse routine...")
     frb_master_base_url = "http://{}:{}".format(
-        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]     
+        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
     )
 
-    # 
-    
+    #
+
     # Unpack requested arguments (a model for the pulse parameters
     # to be sent can be found in `models/models.py`)
     pulse_pars = request.json
-    
+
     # Set CHIME constants
     pulse_pars["nt"] = CHIME_nt
     pulse_pars["nfreq"] = CHIME_nfreq
@@ -176,19 +181,19 @@ async def generate_pulse(request):
     t_injection = pulse_pars["injection_time"]
     t_injection = datetime.strptime(t_injection, date_format)
     t_injection_np = np.datetime64(t_injection)
-    
+
     # Set fpga0 of the injection time
     frame0_ctime = get_frame0_time()
     fpga0_injection = timestamp2fpga(t_injection_np, frame0_ctime)
     pulse_pars["timestamp_fpga_injection"] = fpga0_injection
-    
+
     # Determine the expected detection time
     dm_sweep_s = dm_sweep(pulse_pars["dm"])
     t_expected = t_injection + timedelta(seconds=dm_sweep_s)
     t_expected_np = np.datetime64(t_expected)
     t_expected_str = datetime.strftime(t_expected, date_format)
     pulse_pars["t_expected"] = t_expected_str
-    
+
     # Set fpga0 for the expected arrival
     frame0_ctime = get_frame0_time()
     fpga0_expected = timestamp2fpga(t_expected_np, frame0_ctime)
@@ -197,7 +202,7 @@ async def generate_pulse(request):
     # Set the frb master url for use in the simpulse container
     pulse_pars["frb_master_base_url"] = frb_master_base_url
     log.info("pulse_pars: {}".format(pulse_pars))
-    
+
     # Make a request to the set of simpulse containers running on the cluster
     # as a part of the injections stack to inject a pulse
     simpulse_url = "http://{}:{}/inject-pulse".format(
@@ -209,34 +214,30 @@ async def generate_pulse(request):
         log.info("Injection successful! Inserting to database...")
         # Set frb-master dictionary
         injection_dict = {
-          "timeout_sec": pulse_pars["timeout_sec"],
-          "injection_time": pulse_pars["injection_time"],
-          "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
-          "pulse_width_ms": pulse_pars["pulse_width_ms"],
-          "dm": pulse_pars["dm"],
-          "bandwidth": 0,
-          "beams": [
-            pulse_pars["beam_no"]
-          ],
-          "snr": pulse_pars["snr"],
-          "fluence": pulse_pars["fluence"],
-          "ra": pulse_pars["ra"],
-          "dec": pulse_pars["dec"],
-          "injection_program": pulse_pars["injection_program"],
-          "injection_program_id": pulse_pars["injection_program_id"],
-          "extra_injection_parameters": {
-              "tau_1_ghz": pulse_pars["tau_1_ghz"],
-              "spindex": pulse_pars["spindex"],
-              "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
-              "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
-              "t_expected": pulse_pars["t_expected"]
-              }
+            "timeout_sec": pulse_pars["timeout_sec"],
+            "injection_time": pulse_pars["injection_time"],
+            "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
+            "pulse_width_ms": pulse_pars["pulse_width_ms"],
+            "dm": pulse_pars["dm"],
+            "bandwidth": 0,
+            "beams": [pulse_pars["beam_no"]],
+            "snr": pulse_pars["snr"],
+            "fluence": pulse_pars["fluence"],
+            "ra": pulse_pars["ra"],
+            "dec": pulse_pars["dec"],
+            "injection_program": pulse_pars["injection_program"],
+            "injection_program_id": pulse_pars["injection_program_id"],
+            "extra_injection_parameters": {
+                "tau_1_ghz": pulse_pars["tau_1_ghz"],
+                "spindex": pulse_pars["spindex"],
+                "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
+                "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
+                "t_expected": pulse_pars["t_expected"],
+            },
         }
         # Remove the frb_master_url that's used for the simpulse container
         frb_master_base_url = pulse_pars.pop("frb_master_base_url")
-        frb_master_url = "{}/v1/mimic/injection".format(
-            frb_master_base_url
-        )
+        frb_master_url = "{}/v1/mimic/injection".format(frb_master_base_url)
         log.info("frb_master_url: {}".format(frb_master_url))
         resp = requests.post(frb_master_url, json=injection_dict)
         uuid = resp.json()["uuid"]
