@@ -32,6 +32,9 @@ class FRBInjections:
     spindex = doc.Float(
         "The spectral index of the pulse to be generated", required=True
     )
+    running = doc.Float(
+        "The spectral running (from the morphology working group's empirical model) of the pulse to be generated", required=True
+    )
     injection_time = doc.String(
         "A datetime string in the form in ISO format (`%y-%m-%dT%H:%M:%SZ`) representing the desired UTC injection time referenced to infinite frequency",
         required=True,

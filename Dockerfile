@@ -1,8 +1,5 @@
-# Image for multi-stage build to get L1 stuff
-FROM chimefrb/ch-frb-l1-utils:latest
-
 # build image
-FROM chimefrb/frb-common:latest
+FROM chimefrb/frb-common:better-primary
 LABEL maintainer="CHIME/FRB Collaboration"
 
 # set the $(HOME) environment variable
@@ -27,7 +24,3 @@ RUN set -ex \
         /usr/share/man \
         /usr/share/doc \
         /usr/share/doc-base
-
-# get ch-frb-l1-utils dependencies
-#WORKDIR /mimic/ch_frb_l1
-#COPY --from=0 /ch_frb_l1_utls/ch_frb_l1/ .

@@ -31,6 +31,9 @@ from models import models
 # CHIME/FRB API
 from chime_frb_api import frb_master
 
+# Beam model
+from frb_common import beam_model
+
 # Utilities for mimic API
 from mimic_utils import get_bonsai_variances
 
@@ -137,6 +140,13 @@ def dm_sweep(dm):
     dt = k_DM * (1 / 400 ** 2 - 1 / np.inf ** 2) * dm
     return dt
 
+def event_scrubber():
+    """
+    The event scrubber takes in the sky location and time for FRBs in a
+    population and axes any events that would likely be far below the
+    detection threshold.
+    """
+    pass
 
 #####################
 # MIMIC APPLICATION #
@@ -164,8 +174,6 @@ async def generate_pulse(request):
     frb_master_base_url = "http://{}:{}".format(
         MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
     )
-
-    #
 
     # Unpack requested arguments (a model for the pulse parameters
     # to be sent can be found in `models/models.py`)
@@ -230,6 +238,7 @@ async def generate_pulse(request):
             "extra_injection_parameters": {
                 "tau_1_ghz": pulse_pars["tau_1_ghz"],
                 "spindex": pulse_pars["spindex"],
+                "running": pulse_pars["running"],
                 "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
                 "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
                 "t_expected": pulse_pars["t_expected"],
