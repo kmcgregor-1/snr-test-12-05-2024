@@ -34,8 +34,15 @@ from chime_frb_api import frb_master
 # Beam model
 from frb_common import beam_model
 
+# RpcClient import
+from ch_frb_l1.rpc_client import RpcClient
+
 # Utilities for mimic API
 from mimic_utils import get_bonsai_variances
+
+# Import the beam model and set the beam model configuration
+from frb_common import beam_model
+bm = beam_model.FutureCompositeBeamModel(beam_model.current_config)
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -64,7 +71,7 @@ MIMIC_CONFIG = {
 }
 
 master = frb_master.FRBMaster(
-    "http://{}:{}".format(
+    base_url="http://{}:{}".format(
         MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
     )
 )
@@ -73,6 +80,7 @@ master = frb_master.FRBMaster(
 #############
 # CONSTANTS #
 #############
+
 
 # Datetime formatting
 date_format = "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -86,9 +94,113 @@ CHIME_freq_lo_MHz = 400.1953125
 CHIME_nfreq = 16384
 CHIME_nt = 1024
 
+
 ####################
 # HELPER FUNCTIONS #
 ####################
+
+
+# ------------------
+# SPECTRAL MODIFIERS
+# ------------------
+
+def gaussian(nfreq, f_c, f_low, f_hi, fwhm):
+    """
+    Simple function to generate a gaussian array which will
+    modulate the frequency component of an injected pulse
+    with a gaussian envelope
+
+    INPUT:
+    ------
+    
+    nfreq : int
+        The number of frequency channels in the pulse
+    f_c : float
+        The central frequency of the gaussian
+    f_low : float
+        The lowest frequency (in MHz) of the pulse (eg: 400 MHz for CHIME)
+    f_hi : float
+        The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
+    fwhm : float
+        The full width at half-maximum for the Gaussian envelope (in MHz)
+    
+    OUTPUT:
+    -------
+
+    gaussian_modulation: numpy array of np.float32
+        Numpy array containing a gaussian profile normalized to an amplitude of 1
+    """
+    freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
+    sigma = fwhm / (2 * np.sqrt(2 * np.log(2)))
+    gaussian_modulation = np.exp(-1 / 2 * ((freq - f_c) / sigma) ** 2)
+    return gaussian_modulation
+
+
+def empirical_spectral_model(nfreq, f_low, f_hi, spindex, running):
+    """
+    Simple function to generate an array which can modulate the
+    spectrum of an injected pulse using the empirical FRB model
+    with spectral index and spectral running from the morphologies
+    working group
+
+    INPUT:
+    ------
+
+    nfreq : int
+        The number of frequency channels in the pulse
+    f_low : float
+        The lowest frequency (in MHz) of the pulse (eg: 400 MHz for CHIME)
+    f_hi : float
+        The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
+    spindex : float
+        The spectral index of the pulse to be used in the empirical model
+    running : float
+        The spectral running of the pulse to be used in the empirical model
+
+    OUTPUT:
+    -------
+
+    empirical_modulation: numpy array of np.float32
+        Numpy array containing the spectral modulation of the model
+    """
+    freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
+    empirical_modulation = (freq / f_low) ** (spindex + running * np.log(freq / f_low))
+    return empirical_modulation
+
+
+def get_beam_sensitivities(ra, dec, t_inj, beam_number, freqs):
+    """
+    A function which uses the updated data driven primary beam model
+    to retrieve sensitivities of the beam for a given ra, dec, and time.
+
+    INPUT:
+    ------
+
+    ra : float
+        The right ascension in celestial coordinates (in degrees)
+    dec : float
+        The declination in celestial coordinates (in degrees)
+    t_inj : datetime
+        The time of injection for the burst which the beam model is being calculated
+    beam_number : int
+        The beam number which the injection will occur
+    freqs : numpy array
+        The array of frequencies to calculate 
+
+    OUTPUT:
+    -------
+    sensitivities : numpy array
+        The array of sensitivities for the given ra, dec, time, and beam number
+    """
+    # Get the beam (x, y) from given (ra, dec)
+    positions = bm.get_position_from_equatorial(ra, dec, t_inj)
+    sensitivities = bm.get_sensitivity(beam_number, np.array(positions), freqs)[0,0]
+    return sensitivities
+
+
+# ----------------------
+# TIME RELATED FUNCTIONS
+# ----------------------
 
 
 def get_frame0_time(url="http://carillon.chime:54321/get-frame0-time"):
@@ -140,6 +252,12 @@ def dm_sweep(dm):
     dt = k_DM * (1 / 400 ** 2 - 1 / np.inf ** 2) * dm
     return dt
 
+
+# ---
+# ETC
+# ---
+
+
 def event_scrubber():
     """
     The event scrubber takes in the sky location and time for FRBs in a
@@ -147,6 +265,7 @@ def event_scrubber():
     detection threshold.
     """
     pass
+
 
 #####################
 # MIMIC APPLICATION #
@@ -210,6 +329,55 @@ async def generate_pulse(request):
     # Set the frb master url for use in the simpulse container
     pulse_pars["frb_master_base_url"] = frb_master_base_url
     log.info("pulse_pars: {}".format(pulse_pars))
+    
+    # Create an array of spectral modulations to send to simpulse
+    if gaussian_central_freq and gaussian_fwhm:
+        # Modulate the frequency spectrum by a gaussian profile
+        log.info("Generating spectral gaussian profile...")
+        gaussian_modulation = gaussian(
+            nfreq, gaussian_central_freq, freq_lo_MHz, freq_hi_MHz, gaussian_fwhm
+        )
+    else:
+        log.info("No gaussian component specified, continuing...")
+        gaussian_modulation = np.ones(nfreq)
+
+    # If a spectral running is given, use the empirical model instead
+    if running:
+        log.info("Generating a spectral profile using the empirical model with spectral running...")
+        empirical_modulation = empirical_spectral_model(
+            nfreq, freq_lo_MHz, freq_hi_MHz, spindex, running
+        )
+    else:
+        log.info("No spectral running specified, continuing...")
+        empirical_modulation = np.ones(nfreq)
+
+
+    # Retrieve the sensitivities from the beam model and modulate the frequency
+    # spectrum once again
+    # TODO: make date more flexible? What does date even end up changing?
+    if ra and dec:
+        log.info("Retrieving the sensitivity from the beam model...")
+        beam_no = pulse_pars["beam_no"]
+        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, nfreq)
+        sensitivities = get_beam_sensitivities(ra, dec, t_injection, beam_no, freqs)
+    else:
+        log.info("RA and/or DEC == 0.0, not applying beam model, continuing...")
+        sensitivities = np.ones(nfreq)
+
+    log.info("Multiplying all spectral modulation components together...")
+    spectral_modulation = gaussian_modulation * empirical_modulation * sensitivities
+    
+    # Get the tcp server address for the given beam_no from frb-master
+    # log.info("Retrieving rpc_server address for beam {}...".format(beam_no))
+    # frb_master_url = frb_master_base_url + "/v1/parameters/get-beam-info/{}".format(
+    #    beam_no
+    # )
+    # resp = requests.get(frb_master_url)
+    # rpc_server = resp.json()["rpc_server"]
+    # Use the "heavy" rpc port for data injection
+    # if rpc_server.endswith("5555"):
+    #    rpc_server = rpc_server.replace("5555", "5556")
+    # log.info("rpc_server: {}".format(rpc_server))
 
     # Make a request to the set of simpulse containers running on the cluster
     # as a part of the injections stack to inject a pulse
@@ -237,8 +405,8 @@ async def generate_pulse(request):
             "injection_program_id": pulse_pars["injection_program_id"],
             "extra_injection_parameters": {
                 "tau_1_ghz": pulse_pars["tau_1_ghz"],
-                "spindex": pulse_pars["spindex"],
-                "running": pulse_pars["running"],
+                "spectral_index": pulse_pars["spindex"],
+                "spectral_running": pulse_pars["running"],
                 "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
                 "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
                 "t_expected": pulse_pars["t_expected"],
@@ -255,6 +423,61 @@ async def generate_pulse(request):
     else:
         log.info("Something went wrong...")
         return json(False)
+
+
+@app.get("/start-fork/<beam_no:int>")
+async def start_fork(request, beam_no):
+    assert (
+        0 < beam_no < 256
+        or 1000 < beam_no < 1256
+        or 2000 < beam_no < 2256
+        or 3000 < beam_no < 3256
+    ), "ERROR: invalid beam_no!"
+    log.info("Starting fork for beam {}...".format(beam_no))
+    master.API.reauthorize()
+    beam_info = master.parameters.get_beam_info(beam_no)
+    # For now the sender node is just cf5n0, so I'm defaulting that as the
+    # client RPC server. Also, the receiver node is cfan6, so I'm defaulting
+    # that is the receiving ip address
+    # rpc_server = beam_info["rpc_server"]
+    # ip_addr = beam_info["ip_addr"]
+    rpc_server = "tcp://10.6.205.10:5555"
+    ip_addr = "10.8.210.16"
+    port = 3131
+    log.debug("Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(rpc_server, ip_addr, port))
+    servers = {"start-fork-injections": rpc_server}
+    client = RpcClient(servers=servers)
+    resp = client.start_fork(10000, ip_addr, port)
+    log.debug("RpcClient response: {}".format(resp))
+    log.info("Started fork for beam {}!")
+    return json(True)
+
+@app.get("/stop-fork/<beam_no:int>")
+async def stop_fork(request, beam_no):
+    assert (
+        0 < beam_no < 256
+        or 1000 < beam_no < 1256
+        or 2000 < beam_no < 2256
+        or 3000 < beam_no < 3256
+    ), "ERROR: invalid beam_no!"
+    log.info("Stopping fork for beam {}...".format(beam_no))
+    master.API.reauthorize()
+    beam_info = master.parameters.get_beam_info(beam_no)
+    # For now the sender node is just cf5n0, so I'm defaulting that as the
+    # client RPC server. Also, the receiver node is cfan6, so I'm defaulting
+    # that is the receiving ip address
+    # rpc_server = beam_info["rpc_server"]
+    # ip_addr = beam_info["ip_addr"]
+    rpc_server = "tcp://10.6.205.10:5555"
+    ip_addr = "10.8.210.16"
+    port = 3131
+    log.debug("Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(rpc_server, ip_addr, port))
+    servers = {"stop-fork-injections": rpc_server}
+    client = RpcClient(servers=servers)
+    resp = client.stop_fork(10000, ip_addr, port)
+    log.debug("RpcClient response: {}".format(resp))
+    log.info("Stopped fork for beam {}!")
+    return json(True)
 
 
 @app.route("/test-get-variances", methods=["POST"], strict_slashes=True)

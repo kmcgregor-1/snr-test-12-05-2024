@@ -7,7 +7,7 @@ attrs==19.1.0
 Babel==2.7.0
 certifi==2019.6.16
 chardet==3.0.4
-chime-frb-api==2019.8.post7
+chime-frb-api==2020.2
 colorama==0.4.1
 coverage==4.5.4
 coveralls==1.8.2
