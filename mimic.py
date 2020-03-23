@@ -321,35 +321,34 @@ async def generate_pulse(request):
     t_expected_str = datetime.strftime(t_expected, date_format)
     pulse_pars["t_expected"] = t_expected_str
 
-    # Set fpga0 for the expected arrival
-    frame0_ctime = get_frame0_time()
-    fpga0_expected = timestamp2fpga(t_expected_np, frame0_ctime)
-    pulse_pars["timestamp_fpga_expected"] = fpga0_expected
-
     # Set the frb master url for use in the simpulse container
     pulse_pars["frb_master_base_url"] = frb_master_base_url
     log.info("pulse_pars: {}".format(pulse_pars))
     
     # Create an array of spectral modulations to send to simpulse
+    gaussian_central_freq = pulse_pars["gaussian_central_freq"]
+    gaussian_fwhm = pulse_pars["gaussian_fwhm"]
     if gaussian_central_freq and gaussian_fwhm:
         # Modulate the frequency spectrum by a gaussian profile
         log.info("Generating spectral gaussian profile...")
         gaussian_modulation = gaussian(
-            nfreq, gaussian_central_freq, freq_lo_MHz, freq_hi_MHz, gaussian_fwhm
+            CHIME_nfreq, gaussian_central_freq, CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, gaussian_fwhm
         )
     else:
         log.info("No gaussian component specified, continuing...")
-        gaussian_modulation = np.ones(nfreq)
+        gaussian_modulation = np.ones(CHIME_nfreq)
 
     # If a spectral running is given, use the empirical model instead
+    running = pulse_pars["running"]
+    spindex = pulse_pars["spindex"]
     if running:
         log.info("Generating a spectral profile using the empirical model with spectral running...")
         empirical_modulation = empirical_spectral_model(
-            nfreq, freq_lo_MHz, freq_hi_MHz, spindex, running
+            CHIME_nfreq, CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, spindex, running
         )
     else:
         log.info("No spectral running specified, continuing...")
-        empirical_modulation = np.ones(nfreq)
+        empirical_modulation = np.ones(CHIME_nfreq)
 
 
     # Retrieve the sensitivities from the beam model and modulate the frequency
@@ -358,11 +357,11 @@ async def generate_pulse(request):
     if ra and dec:
         log.info("Retrieving the sensitivity from the beam model...")
         beam_no = pulse_pars["beam_no"]
-        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, nfreq)
+        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
         sensitivities = get_beam_sensitivities(ra, dec, t_injection, beam_no, freqs)
     else:
         log.info("RA and/or DEC == 0.0, not applying beam model, continuing...")
-        sensitivities = np.ones(nfreq)
+        sensitivities = np.ones(CHIME_nfreq)
 
     log.info("Multiplying all spectral modulation components together...")
     spectral_modulation = gaussian_modulation * empirical_modulation * sensitivities
