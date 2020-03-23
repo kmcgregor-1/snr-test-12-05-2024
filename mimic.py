@@ -354,6 +354,8 @@ async def generate_pulse(request):
     # Retrieve the sensitivities from the beam model and modulate the frequency
     # spectrum once again
     # TODO: make date more flexible? What does date even end up changing?
+    ra = pulse_pars["ra"]
+    dec = pulse_pars["dec"]
     if ra and dec:
         log.info("Retrieving the sensitivity from the beam model...")
         beam_no = pulse_pars["beam_no"]
