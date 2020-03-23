@@ -366,6 +366,7 @@ async def generate_pulse(request):
 
     log.info("Multiplying all spectral modulation components together...")
     spectral_modulation = gaussian_modulation * empirical_modulation * sensitivities
+    pulse_pars["spectral_modulation"] = spectral_modulation.tolist()
     
     # Get the tcp server address for the given beam_no from frb-master
     # log.info("Retrieving rpc_server address for beam {}...".format(beam_no))
