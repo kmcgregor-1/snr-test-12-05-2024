@@ -321,6 +321,10 @@ async def generate_pulse(request):
     t_expected_str = datetime.strftime(t_expected, date_format)
     pulse_pars["t_expected"] = t_expected_str
 
+    # Set fpga0 for the expected arrival
+    fpga0_expected = timestamp2fpga(t_expected_np, frame0_ctime)
+    pulse_pars["timestamp_fpga_expected"] = fpga0_expected
+
     # Set the frb master url for use in the simpulse container
     pulse_pars["frb_master_base_url"] = frb_master_base_url
     log.info("pulse_pars: {}".format(pulse_pars))
