@@ -27,6 +27,8 @@ services:
       - SIMPULSE_PORT=8221
       - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
+      - FRB_MASTER_ACCESS_TOKEN=${FRB_MASTER_ACCESS_TOKEN}
+      - FRB_MASTER_REFRESH_TOKEN=${FRB_MASTER_REFRESH_TOKEN}
       - DEBUG=0
     ports:
       - "8220:8220"
@@ -57,6 +59,9 @@ services:
         limits:
           cpus: '1'
           memory: 16G
+    environment:
+      - FRB_MASTER_ACCESS_TOKEN=${FRB_MASTER_ACCESS_TOKEN}
+      - FRB_MASTER_REFRESH_TOKEN=${FRB_MASTER_REFRESH_TOKEN}
     ports:
       - "8221:8221"
     volumes:
