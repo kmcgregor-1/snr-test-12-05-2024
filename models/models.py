@@ -50,3 +50,15 @@ class FRBInjections:
         "A boolean stating whether you want to make a plot of the injected pulse into an array of zeroes",
         required=False,
     )
+    conserve_fluence = doc.Boolean(
+        "A boolean stating whether fluence is to be conserved when applying a spectral modulation",
+        required=False,
+    )
+    apply_calibration = doc.Boolean(
+        "A boolean stating whether or not to apply the BF -> Jy fluence calibration spectrum",
+        required=False
+    )
+    sample_beam = doc.Boolean(
+        "A boolean stating whether or not to sample the beam uniformly in (x,y) within the beam width using the data driven beam model",
+        required=False
+    )

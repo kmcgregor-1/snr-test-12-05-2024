@@ -4,7 +4,7 @@
 # Logging
 import logging
 
-# For making interfacing with frb-master
+# For interfacing with frb-master/simpulse container
 import requests
 
 # Environment variables
@@ -42,7 +42,12 @@ from mimic_utils import get_bonsai_variances
 
 # Import the beam model and set the beam model configuration
 from frb_common import beam_model
-bm = beam_model.FutureCompositeBeamModel(beam_model.current_config)
+bm = beam_model.FutureCompositeBeamModel(beam_model.current_config, interpolate_bad_freq=True)
+
+# Use glob to get the latest CygA calibration spectrum
+from glob import glob
+cal_path = "/frb-archiver/flux_calibration_products/CYG_A/frb_CYG_A*beam_1105*.npz"
+cal_files = glob(cal_path).sort()
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -185,16 +190,62 @@ def get_beam_sensitivities(ra, dec, t_inj, beam_number, freqs):
     beam_number : int
         The beam number which the injection will occur
     freqs : numpy array
-        The array of frequencies to calculate 
+        The array of frequencies for which to calculate the beam model
 
     OUTPUT:
     -------
+
     sensitivities : numpy array
         The array of sensitivities for the given ra, dec, time, and beam number
     """
     # Get the beam (x, y) from given (ra, dec)
     positions = bm.get_position_from_equatorial(ra, dec, t_inj)
     sensitivities = bm.get_sensitivity(beam_number, np.array(positions), freqs)[0,0]
+    return sensitivities
+
+
+def beam_sampler(beam_number, freqs):
+    """
+    A function which takes a given beam number and randomly samples the beam
+    model uniformly within the beam width
+
+    INPUT:
+    ------
+
+    beam_number : int
+        The number of the beam for which to calculate the combined, data driven
+        beam model
+    freqs : numpy array
+        The array of frequencies for which to calculate the beam model
+
+    OUTPUT:
+    -------
+    
+    sensitivities : numpy array
+        The array of sensitivities for the given beam_number and frequencies
+    """
+    # Set beams as an array, necessary for bm function
+    beams = [beam_number]
+    
+    # Get the central (x,y) for beam 1064 @ 600 MHz
+    x_c, y_c = bm.get_beam_positions(beams, freqs=[bm.clamp_freq]).flatten()
+
+    # Get the beam widths (dx,dy) for beam 1064 @ bottom of the band
+    dx, dy = bm.get_beam_widths(beams, CHIME_freq_lo_MHz).flatten()
+
+    # Select some random positions within the beam width
+    x_rand = np.random.random() * 2 * dx - dx
+    y_rand = np.random.random() * 2 * dy - dy
+
+    # Get positions (array shape is due to bm function requirement)
+    positions = np.array([[x_c + x_rand, y_c + y_rand]])
+
+    # Calculate sensitivities
+    sensitivities = bm.get_sensitivity(
+        beams=beams,
+        positions=positions,
+        freqs=freqs
+    ).flatten() # usually returned array has 3 axes, so flatten to (16384,)
     return sensitivities
 
 
@@ -354,23 +405,41 @@ async def generate_pulse(request):
         log.info("No spectral running specified, continuing...")
         empirical_modulation = np.ones(CHIME_nfreq)
 
-
     # Retrieve the sensitivities from the beam model and modulate the frequency
     # spectrum once again
-    # TODO: make date more flexible? What does date even end up changing?
     ra = pulse_pars["ra"]
     dec = pulse_pars["dec"]
-    if ra and dec:
+    beam_no = pulse_pars["beam_no"]
+    sample_beam = pulse_pars["sample_beam"]
+    if ra and dec and not sample_beam:
         log.info("Retrieving the sensitivity from the beam model...")
-        beam_no = pulse_pars["beam_no"]
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
         sensitivities = get_beam_sensitivities(ra, dec, t_injection, beam_no, freqs)
+    # If randomly sampling beam width
+    elif sample_beam:
+        log.info("sample_beam == True, applying beam model within the beam width...")
+        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+        sensitivities = beam_sampler(beam_no, freqs)
     else:
         log.info("RA and/or DEC == 0.0, not applying beam model, continuing...")
         sensitivities = np.ones(CHIME_nfreq)
 
+    # Apply calibration factor if chosen
+    apply_calibration = pulse_pars["apply_calibration"] 
+    if apply_calibration:
+        # Load the calibration spectrum of the latest CygA calibration
+        # This spectrum is obtained by taking CygA's transit through the 1105
+        # beam, subtracting the off-source spectrum (removing sky noise), 
+        # and then dividing by the FFT part of the beam model to remove spikes
+        # Applying this calibration to data in Jy units should turn said data
+        # into something with BF units, granted the appropriate beam model
+        # correction is applied for the given beam location.
+        bf_per_jy_spec = np.load(cal_files[-1])["calibration_spectrum"]
+    else:
+        bf_per_jy_spec = np.ones(CHIME_nfreq)
+
     log.info("Multiplying all spectral modulation components together...")
-    spectral_modulation = gaussian_modulation * empirical_modulation * sensitivities
+    spectral_modulation = gaussian_modulation * empirical_modulation * sensitivities * bf_per_jy_spec
     pulse_pars["spectral_modulation"] = spectral_modulation.tolist()
     
     # Get the tcp server address for the given beam_no from frb-master
@@ -471,7 +540,7 @@ async def stop_fork(request, beam_no):
     beam_info = master.parameters.get_beam_info(beam_no)
     # For now the sender node is just cf5n0, so I'm defaulting that as the
     # client RPC server. Also, the receiver node is cfan6, so I'm defaulting
-    # that is the receiving ip address
+    # that as the receiving ip address
     # rpc_server = beam_info["rpc_server"]
     # ip_addr = beam_info["ip_addr"]
     rpc_server = "tcp://10.6.205.10:5555"
