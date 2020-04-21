@@ -11,12 +11,17 @@ from sanic_openapi import doc
 
 class FRBInjections:
     timeout_sec = doc.Float(
-        "Timeout for retiring injection, default 300s.", required=False
+        "Timeout for retiring injection, default 300s.",
+        required=False
     )
-    injection_program = doc.String("Name of the injection program", required=False)
-    injection_program_id = doc.String("ID within the injection program", required=False)
-    ra = doc.Float("J2000 right ascension in decimal degrees", required=True)
-    dec = doc.Float("J2000 declination in decimal degrees", required=True)
+    injection_program = doc.String("Name of the injection program", required=True)
+    injection_program_id = doc.String("ID within the injection program", required=True)
+    ra = doc.Float("J2000 right ascension in decimal degrees", required=False)
+    dec = doc.Float("J2000 declination in decimal degrees", required=False)
+    beam_x = doc.Float(
+        "The x coordinate in the beam model. If given with a beam_y and without ra/dec/sample_beam, then choose the specific given (x,y) for beam model application",
+        required=False
+    )
     beam_no = doc.Integer("The beam number to inject into", required=True)
     dm = doc.Float("The dm of the pulse to be injected", required=True)
     tau_1_ghz = doc.Float(
@@ -25,9 +30,8 @@ class FRBInjections:
     pulse_width_ms = doc.Float(
         "The width of the pulse to be generated, in ms", required=True
     )
-    snr = doc.Float("Injected SNR over the band", required=False)
     fluence = doc.Float(
-        "The fluence of the pulse to be generated in units * s", required=True
+        "The fluence of the pulse to be generated in BF * s if not applying a calibration, and Jy * s if applying a calibration", required=True
     )
     spindex = doc.Float(
         "The spectral index of the pulse to be generated", required=True
@@ -51,14 +55,18 @@ class FRBInjections:
         required=False,
     )
     conserve_fluence = doc.Boolean(
-        "A boolean stating whether fluence is to be conserved when applying a spectral modulation",
+        "A boolean stating whether fluence is to be conserved when applying a spectral modulation (ie: when applying spectral modulations, ensure the fluence afterward is same as the fluence before)",
         required=False,
     )
-    apply_calibration = doc.Boolean(
-        "A boolean stating whether or not to apply the BF -> Jy fluence calibration spectrum",
+    apply_fluence_pipeline_calibration = doc.Boolean(
+        "A boolean stating whether or not to apply the BF per Jy fluence calibration spectrum from the fluence pipeline",
+        required=False
+    )
+    apply_calibration_factor = doc.Boolean(
+        "A boolean stating whether or not to apply the calibration factors introduced from the pipeline to the data. Not applied if apply_fluence_pipeline_calibration is True",
         required=False
     )
     sample_beam = doc.Boolean(
-        "A boolean stating whether or not to sample the beam uniformly in (x,y) within the beam width using the data driven beam model",
+        "A boolean stating whether or not to sample the beam uniformly in (x,y) within the beam width using the data driven beam model. If a beam_x and beam_y are given, those are used instead.",
         required=False
     )

@@ -173,7 +173,7 @@ def empirical_spectral_model(nfreq, f_low, f_hi, spindex, running):
     return empirical_modulation
 
 
-def get_beam_sensitivities(ra, dec, t_inj, beam_number, freqs):
+def get_beam_sensitivities_skycoords(ra, dec, t_inj, beam_number, freqs):
     """
     A function which uses the updated data driven primary beam model
     to retrieve sensitivities of the beam for a given ra, dec, and time.
@@ -200,7 +200,46 @@ def get_beam_sensitivities(ra, dec, t_inj, beam_number, freqs):
     """
     # Get the beam (x, y) from given (ra, dec)
     positions = bm.get_position_from_equatorial(ra, dec, t_inj)
-    sensitivities = bm.get_sensitivity(beam_number, np.array(positions), freqs)[0,0]
+    sensitivities = bm.get_sensitivity(
+        beam_number,
+        np.array(positions),
+        freqs
+    ).flatten() # usually returned array has 3 axes, so flatten to (16384,)
+    return sensitivities
+
+
+def get_beam_sensitivities_beamcoords(x, y, beam_number, freqs):
+    """
+    A function which uses the updated data driven primary beam model
+    to retrieve sensitivities of the beam for a given x,y.
+
+    INPUT:
+    ------
+
+    x : float
+        The beam model x position
+    y : float
+        The beam model y position
+    beam_number : int
+        The beam number which the injection will occur
+    freqs : numpy array
+        The array of frequencies for which to calculate the beam model
+
+    OUTPUT:
+    -------
+
+    sensitivities : numpy array
+        The array of sensitivities for the given x, y, and beam number
+    """
+    # Get positions (array shape is due to bm function requirement)
+    positions = np.array([[x, y]])
+
+    # Calculate sensitivities
+    sensitivities = bm.get_sensitivity(
+        beams=beams,
+        positions=positions,
+        freqs=freqs
+    ).flatten() # usually returned array has 3 axes, so flatten to (16384,)
     return sensitivities
 
 
@@ -380,53 +419,71 @@ async def generate_pulse(request):
     pulse_pars["frb_master_base_url"] = frb_master_base_url
     log.info("pulse_pars: {}".format(pulse_pars))
     
-    # Create an array of spectral modulations to send to simpulse
+    # Create an array of spectral modulations to send to simpulse, and grab
+    # all relevant parameters from the input regarding spectarl modulation
+    spectral_modulation = np.ones(CHIME_nfreq)
     gaussian_central_freq = pulse_pars["gaussian_central_freq"]
     gaussian_fwhm = pulse_pars["gaussian_fwhm"]
-    if gaussian_central_freq and gaussian_fwhm:
+    running = pulse_pars["running"]
+    spindex = pulse_pars["spindex"]
+    ra = pulse_pars["ra"]
+    dec = pulse_pars["dec"]
+    beam_x = pulse_pars["beam_x"]
+    beam_y = pulse_pars["beam_y"]
+    beam_no = pulse_pars["beam_no"]
+    sample_beam = pulse_pars["sample_beam"]
+    apply_fluence_pipeline_calibration = pulse_pars["apply_fluence_pipeline_calibration"]
+    apply_calibration_factor = pulse_pars["apply_calibration_factor"]
+
+    # If gaussian parameters are given, and not using the empirical model
+    using_empirical_model = (spindex or running) 
+    if gaussian_central_freq and gaussian_fwhm and not using_empirical_model:
         # Modulate the frequency spectrum by a gaussian profile
         log.info("Generating spectral gaussian profile...")
         gaussian_modulation = gaussian(
             CHIME_nfreq, gaussian_central_freq, CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, gaussian_fwhm
         )
-    else:
-        log.info("No gaussian component specified, continuing...")
-        gaussian_modulation = np.ones(CHIME_nfreq)
-
-    # If a spectral running is given, use the empirical model instead
-    running = pulse_pars["running"]
-    spindex = pulse_pars["spindex"]
-    if running:
+        spectral_modulation = spectral_modulation * gaussian_modulation
+    # Apply empirical model if using that model instead
+    elif using_empirical_model:
         log.info("Generating a spectral profile using the empirical model with spectral running...")
         empirical_modulation = empirical_spectral_model(
             CHIME_nfreq, CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, spindex, running
         )
+        spectral_modulation = spectral_modulation * empirical_modulation
     else:
-        log.info("No spectral running specified, continuing...")
-        empirical_modulation = np.ones(CHIME_nfreq)
+        log.info("No gaussian component or empirical modulation specified, continuing...")
 
     # Retrieve the sensitivities from the beam model and modulate the frequency
-    # spectrum once again
-    ra = pulse_pars["ra"]
-    dec = pulse_pars["dec"]
-    beam_no = pulse_pars["beam_no"]
-    sample_beam = pulse_pars["sample_beam"]
-    if ra and dec and not sample_beam:
-        log.info("Retrieving the sensitivity from the beam model...")
+    # spectrum once again. Note a decision is made here as to how exactly to 
+    # obtain the beam model position: either using ra/dec, using manual x/y, or
+    # sampling within the beam width
+    using_ra_dec = (ra or dec)
+    using_x_y = (beam_x or beam_y)
+    if using_ra_dec and not sample_beam:
+        log.info("Retrieving the sensitivity from the beam model using ra/dec...")
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        sensitivities = get_beam_sensitivities(ra, dec, t_injection, beam_no, freqs)
-    # If randomly sampling beam width
+        sensitivities = get_beam_sensitivities_skycoords(ra, dec, t_injection, beam_no, freqs)
+        spectral_modulation = spectral_modulation * sensitivities
+    elif using_x_y and not sample_beam:
+        log.info("Retrieving the sensitivity from the beam model using manual x/y...")
+        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+        sensitivities = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
+        spectral_modulation = spectral_modulation * sensitivities
     elif sample_beam:
-        log.info("sample_beam == True, applying beam model within the beam width...")
+        log.info("Retrieving the sensitivity from the beam model randomizing position in the beam width...")
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
         sensitivities = beam_sampler(beam_no, freqs)
+        spectral_modulation = spectral_modulation * sensitivities
     else:
-        log.info("RA and/or DEC == 0.0, not applying beam model, continuing...")
-        sensitivities = np.ones(CHIME_nfreq)
+        log.info("No (ra,dec)/(x,y)/sample_beam given, not applying beam model, continuing...")
 
-    # Apply calibration factor if chosen
-    apply_calibration = pulse_pars["apply_calibration"] 
-    if apply_calibration:
+    # Apply calibration factor chosen
+    apply_fluence_pipeline_calibration = pulse_pars["apply_fluence_pipeline_calibration"]
+    apply_calibration_factor = pulse_pars["apply_calibration_factor"]
+    if apply_fluence_pipeline_calibration:
+        log.info("Applying latest calibration from the fluence calibration pipeline...")
+        cal_fn = cal_files[-1]
         # Load the calibration spectrum of the latest CygA calibration
         # This spectrum is obtained by taking CygA's transit through the 1105
         # beam, subtracting the off-source spectrum (removing sky noise), 
@@ -434,9 +491,20 @@ async def generate_pulse(request):
         # Applying this calibration to data in Jy units should turn said data
         # into something with BF units, granted the appropriate beam model
         # correction is applied for the given beam location.
-        bf_per_jy_spec = np.load(cal_files[-1])["calibration_spectrum"]
+        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"] # BF/Jy
+        spectral_modulation = spectral_modulation * bf_per_jy_spec
+    elif apply_calibration_factor:
+        log.info("Applying static calibration factor...")
+        # Apply the factors which are applied to chime FRB baseband data
+        # due to beamforming and calibration. Kiyoshi Masui figured out all
+        # of these factors (though a factor of (# good frequencies)^2 is not
+        # applied here, as that number is not easily retrievable right now),
+        # and they can be found in his presentation from a CHIME/FRB general
+        # call on 2020-04-03 (just search the date on the CHIME google drive)
+        calibration_factor = 1024**2 * 2 * 128 / 32 / 0.806745 / 400 # BF/Jy
+        spectral_modulation = spectral_modulation * calibration_factor
     else:
-        bf_per_jy_spec = np.ones(CHIME_nfreq)
+        log.info("Not applying any calibration, so injection will be in BF units, continuing...")
 
     log.info("Multiplying all spectral modulation components together...")
     spectral_modulation = gaussian_modulation * empirical_modulation * sensitivities * bf_per_jy_spec
@@ -472,7 +540,6 @@ async def generate_pulse(request):
             "dm": pulse_pars["dm"],
             "bandwidth": 0,
             "beams": [pulse_pars["beam_no"]],
-            "snr": pulse_pars["snr"],
             "fluence": pulse_pars["fluence"],
             "ra": pulse_pars["ra"],
             "dec": pulse_pars["dec"],
@@ -485,6 +552,10 @@ async def generate_pulse(request):
                 "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
                 "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
                 "t_expected": pulse_pars["t_expected"],
+                "beam_x": pulse_pars["beam_x"],
+                "beam_y": pulse_pars["beam_y"],
+                "apply_fluence_pipeline_calibration": pulse_pars["apply_fluence_pipeline_calibration"],
+                "apply_calibration_factor": pulse_pars["apply_calibration_factor"]
             },
         }
         # Remove the frb_master_url that's used for the simpulse container
