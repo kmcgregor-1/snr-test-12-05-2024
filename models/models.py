@@ -11,8 +11,7 @@ from sanic_openapi import doc
 
 class FRBInjections:
     timeout_sec = doc.Float(
-        "Timeout for retiring injection, default 300s.",
-        required=False
+        "Timeout for retiring injection, default 300s.", required=False
     )
     injection_program = doc.String("Name of the injection program", required=True)
     injection_program_id = doc.String("ID within the injection program", required=True)
@@ -20,7 +19,7 @@ class FRBInjections:
     dec = doc.Float("J2000 declination in decimal degrees", required=False)
     beam_x = doc.Float(
         "The x coordinate in the beam model. If given with a beam_y and without ra/dec/sample_beam, then choose the specific given (x,y) for beam model application",
-        required=False
+        required=False,
     )
     beam_no = doc.Integer("The beam number to inject into", required=True)
     dm = doc.Float("The dm of the pulse to be injected", required=True)
@@ -31,13 +30,15 @@ class FRBInjections:
         "The width of the pulse to be generated, in ms", required=True
     )
     fluence = doc.Float(
-        "The fluence of the pulse to be generated in BF * s if not applying a calibration, and Jy * s if applying a calibration", required=True
+        "The fluence of the pulse to be generated in BF * s if not applying a calibration, and Jy * s if applying a calibration",
+        required=True,
     )
     spindex = doc.Float(
         "The spectral index of the pulse to be generated", required=True
     )
     running = doc.Float(
-        "The spectral running (from the morphology working group's empirical model) of the pulse to be generated", required=True
+        "The spectral running (from the morphology working group's empirical model) of the pulse to be generated",
+        required=True,
     )
     injection_time = doc.String(
         "A datetime string in the form in ISO format (`%y-%m-%dT%H:%M:%SZ`) representing the desired UTC injection time referenced to infinite frequency",
@@ -60,13 +61,13 @@ class FRBInjections:
     )
     apply_fluence_pipeline_calibration = doc.Boolean(
         "A boolean stating whether or not to apply the BF per Jy fluence calibration spectrum from the fluence pipeline",
-        required=False
+        required=False,
     )
     apply_calibration_factor = doc.Boolean(
         "A boolean stating whether or not to apply the calibration factors introduced from the pipeline to the data. Not applied if apply_fluence_pipeline_calibration is True",
-        required=False
+        required=False,
     )
     sample_beam = doc.Boolean(
         "A boolean stating whether or not to sample the beam uniformly in (x,y) within the beam width using the data driven beam model. If a beam_x and beam_y are given, those are used instead.",
-        required=False
+        required=False,
     )

@@ -596,7 +596,9 @@ class RpcClient(object):
                 # (Note: Factor of 1 / 1.006 is because, without it, for some reason
                 # fluence ends up systematically 0.6% higher...)
                 data_np = np.hstack(data)
-                factor = sp.fluence * sp.pulse_nt * sp.nfreq * (1 / 1.006) / data_np.sum()
+                factor = (
+                    sp.fluence * sp.pulse_nt * sp.nfreq * (1 / 1.006) / data_np.sum()
+                )
                 print("Multiplicative factor to conserve fluence: {}".format(factor))
                 for i in range(len(data)):
                     for j in range(len(data[i])):
