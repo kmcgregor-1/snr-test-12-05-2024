@@ -203,10 +203,14 @@ def get_beam_sensitivities_skycoords(ra, dec, t_inj, beam_number, freqs):
     sensitivities : numpy array
         The array of sensitivities for the given ra, dec, time, and beam number
     """
+    # Set beams as an array, necessary for bm function
+    beams = [beam_number]
+    
     # Get the beam (x, y) from given (ra, dec)
     positions = bm.get_position_from_equatorial(ra, dec, t_inj)
+    
     sensitivities = bm.get_sensitivity(
-        beam_number, np.array(positions), freqs
+        beams=beams, positions=np.array(positions), freqs=freqs
     ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
     return sensitivities
 
@@ -234,6 +238,9 @@ def get_beam_sensitivities_beamcoords(x, y, beam_number, freqs):
     sensitivities : numpy array
         The array of sensitivities for the given x, y, and beam number
     """
+    # Set beams as an array, necessary for bm function
+    beams = [beam_number]
+    
     # Get positions (array shape is due to bm function requirement)
     positions = np.array([[x, y]])
 
