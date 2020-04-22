@@ -500,9 +500,18 @@ async def generate_pulse(request):
         "apply_fluence_pipeline_calibration"
     ]
     apply_calibration_factor = pulse_pars["apply_calibration_factor"]
+    
+    # Note there is an L1 prescaling which happens to real data coming
+    # into bonsai of 1e-4. This prescaling does not apply to msgpack data,
+    # as msgpack assembly happens beforehand. Injections are put into the
+    # pipeline after the prescaling is applied. This means that
+    # injected data is artificially a factor 1e4 higher than real data. Thus
+    # we must account for that in the fluence calibration
+    l1_prescaling = 1e-4
     if apply_fluence_pipeline_calibration:
         log.info("Applying latest calibration from the fluence calibration pipeline...")
         cal_fn = cal_files[-1]
+
         # Load the calibration spectrum of the latest CygA calibration
         # This spectrum is obtained by taking CygA's transit through the 1105
         # beam, subtracting the off-source spectrum (removing sky noise),
@@ -510,10 +519,11 @@ async def generate_pulse(request):
         # Applying this calibration to data in Jy units should turn said data
         # into something with BF units, granted the appropriate beam model
         # correction is applied for the given beam location.
-        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"]  # BF/Jy
+        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"] / l1_prescaling # BF/Jy
         spectral_modulation = spectral_modulation * bf_per_jy_spec
     elif apply_calibration_factor:
         log.info("Applying static calibration factor...")
+
         # Apply the factors which are applied to chime FRB baseband data
         # due to beamforming and calibration. Kiyoshi Masui figured out all
         # of these factors (though a factor of (# good frequencies)^2 is not
@@ -521,7 +531,7 @@ async def generate_pulse(request):
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
-        spectral_modulation = spectral_modulation * calibration_factor
+        spectral_modulation = spectral_modulation * calibration_factor / l1_prescaling
     else:
         log.info(
             "Not applying any calibration, so injection will be in BF units, continuing..."
