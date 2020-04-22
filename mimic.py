@@ -205,10 +205,10 @@ def get_beam_sensitivities_skycoords(ra, dec, t_inj, beam_number, freqs):
     """
     # Set beams as an array, necessary for bm function
     beams = [beam_number]
-    
+
     # Get the beam (x, y) from given (ra, dec)
     positions = bm.get_position_from_equatorial(ra, dec, t_inj)
-    
+
     sensitivities = bm.get_sensitivity(
         beams=beams, positions=np.array(positions), freqs=freqs
     ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
@@ -240,7 +240,7 @@ def get_beam_sensitivities_beamcoords(x, y, beam_number, freqs):
     """
     # Set beams as an array, necessary for bm function
     beams = [beam_number]
-    
+
     # Get positions (array shape is due to bm function requirement)
     positions = np.array([[x, y]])
 
@@ -501,7 +501,7 @@ async def generate_pulse(request):
         log.info(
             "No (ra,dec)/(x,y)/sample_beam given, not applying beam model, continuing..."
         )
-   
+
     # Apply calibration factor chosen
     # Note there is an L1 prescaling which happens to real data coming
     # into bonsai of 1e-4. This prescaling does not apply to msgpack data,
@@ -521,7 +521,9 @@ async def generate_pulse(request):
         # Applying this calibration to data in Jy units should turn said data
         # into something with BF units, granted the appropriate beam model
         # correction is applied for the given beam location.
-        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"] * l1_prescaling # BF/Jy
+        bf_per_jy_spec = (
+            np.load(cal_fn)["calibration_spectrum"] * l1_prescaling
+        )  # BF/Jy
         spectral_modulation = spectral_modulation * bf_per_jy_spec
     elif apply_calibration_factor:
         log.info("Applying static calibration factor...")
@@ -533,6 +535,9 @@ async def generate_pulse(request):
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
+        log.info(
+            "Input BF s fluence: {}".format(pulse_pars["fluence"] * calibration_factor)
+        )
         spectral_modulation = spectral_modulation * calibration_factor * l1_prescaling
     else:
         log.info(
