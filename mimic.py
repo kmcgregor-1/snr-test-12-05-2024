@@ -501,13 +501,8 @@ async def generate_pulse(request):
         log.info(
             "No (ra,dec)/(x,y)/sample_beam given, not applying beam model, continuing..."
         )
-
+   
     # Apply calibration factor chosen
-    apply_fluence_pipeline_calibration = pulse_pars[
-        "apply_fluence_pipeline_calibration"
-    ]
-    apply_calibration_factor = pulse_pars["apply_calibration_factor"]
-    
     # Note there is an L1 prescaling which happens to real data coming
     # into bonsai of 1e-4. This prescaling does not apply to msgpack data,
     # as msgpack assembly happens beforehand. Injections are put into the
@@ -526,7 +521,7 @@ async def generate_pulse(request):
         # Applying this calibration to data in Jy units should turn said data
         # into something with BF units, granted the appropriate beam model
         # correction is applied for the given beam location.
-        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"] / l1_prescaling # BF/Jy
+        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"] * l1_prescaling # BF/Jy
         spectral_modulation = spectral_modulation * bf_per_jy_spec
     elif apply_calibration_factor:
         log.info("Applying static calibration factor...")
@@ -538,7 +533,7 @@ async def generate_pulse(request):
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
-        spectral_modulation = spectral_modulation * calibration_factor / l1_prescaling
+        spectral_modulation = spectral_modulation * calibration_factor * l1_prescaling
     else:
         log.info(
             "Not applying any calibration, so injection will be in BF units, continuing..."
