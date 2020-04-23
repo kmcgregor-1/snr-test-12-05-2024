@@ -522,9 +522,10 @@ async def generate_pulse(request):
         # into something with BF units, granted the appropriate beam model
         # correction is applied for the given beam location.
         bf_per_jy_spec = (
-            np.load(cal_fn)["calibration_spectrum"] * l1_prescaling
-        )  # BF/Jy
-        spectral_modulation = spectral_modulation * bf_per_jy_spec
+            np.load(cal_fn)["calibration_spectrum"]
+            )  # BF/Jy
+        spectral_modulation = spectral_modulation * bf_per_jy_spec * l1_prescaling
+
     elif apply_calibration_factor:
         log.info("Applying static calibration factor...")
 
@@ -536,7 +537,7 @@ async def generate_pulse(request):
         # call on 2020-04-03 (just search the date on the CHIME google drive)
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
         log.info(
-            "Input BF s fluence: {}".format(pulse_pars["fluence"] * calibration_factor)
+            "Input BF s fluence: {}".format(pulse_pars["fluence"] * calibration_factor * l1_prescaling)
         )
         spectral_modulation = spectral_modulation * calibration_factor * l1_prescaling
     else:
