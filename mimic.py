@@ -600,7 +600,7 @@ async def generate_pulse(request):
         }
         # Remove the frb_master_url that's used for the simpulse container
         frb_master_base_url = pulse_pars.pop("frb_master_base_url")
-        frb_master_url = "{}/v1/mimic/injection".format(frb_master_base_url)
+        frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
         log.info("frb_master_url: {}".format(frb_master_url))
         resp = requests.post(frb_master_url, json=injection_dict)
         uuid = resp.json()["uuid"]
@@ -622,13 +622,8 @@ async def start_fork(request, beam_no):
     log.info("Starting fork for beam {}...".format(beam_no))
     master.API.reauthorize()
     beam_info = master.parameters.get_beam_info(beam_no)
-    # For now the sender node is just cf5n0, so I'm defaulting that as the
-    # client RPC server. Also, the receiver node is cfan6, so I'm defaulting
-    # that is the receiving ip address
-    # rpc_server = beam_info["rpc_server"]
-    # ip_addr = beam_info["ip_addr"]
-    rpc_server = "tcp://10.6.205.10:5555"
-    ip_addr = "10.8.210.16"
+    rpc_server = beam_info["rpc_server"]
+    ip_addr = beam_info["ip_addr"]
     port = 3131
     log.debug(
         "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
@@ -654,13 +649,8 @@ async def stop_fork(request, beam_no):
     log.info("Stopping fork for beam {}...".format(beam_no))
     master.API.reauthorize()
     beam_info = master.parameters.get_beam_info(beam_no)
-    # For now the sender node is just cf5n0, so I'm defaulting that as the
-    # client RPC server. Also, the receiver node is cfan6, so I'm defaulting
-    # that as the receiving ip address
-    # rpc_server = beam_info["rpc_server"]
-    # ip_addr = beam_info["ip_addr"]
-    rpc_server = "tcp://10.6.205.10:5555"
-    ip_addr = "10.8.210.16"
+    rpc_server = beam_info["rpc_server"]
+    ip_addr = beam_info["ip_addr"]
     port = 3131
     log.debug(
         "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
