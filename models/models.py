@@ -21,6 +21,10 @@ class FRBInjections:
         "The x coordinate in the beam model. If given with a beam_y and without ra/dec/sample_beam, then choose the specific given (x,y) for beam model application",
         required=False,
     )
+    beam_y = doc.Float(
+        "The y coordinate in the beam model. If given with a beam_x and without ra/dec/sample_beam, then choose the specific given (x,y) for beam model application",
+        required=False,
+    )
     beam_no = doc.Integer("The beam number to inject into", required=True)
     dm = doc.Float("The dm of the pulse to be injected", required=True)
     tau_1_ghz = doc.Float(
