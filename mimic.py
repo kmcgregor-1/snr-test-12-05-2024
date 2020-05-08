@@ -521,9 +521,7 @@ async def generate_pulse(request):
         # Applying this calibration to data in Jy units should turn said data
         # into something with BF units, granted the appropriate beam model
         # correction is applied for the given beam location.
-        bf_per_jy_spec = (
-            np.load(cal_fn)["calibration_spectrum"]
-            )  # BF/Jy
+        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"]  # BF/Jy
         spectral_modulation = spectral_modulation * bf_per_jy_spec * l1_prescaling
 
     elif apply_calibration_factor:
@@ -537,7 +535,9 @@ async def generate_pulse(request):
         # call on 2020-04-03 (just search the date on the CHIME google drive)
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
         log.info(
-            "Input BF s fluence: {}".format(pulse_pars["fluence"] * calibration_factor * l1_prescaling)
+            "Input BF s fluence: {}".format(
+                pulse_pars["fluence"] * calibration_factor * l1_prescaling
+            )
         )
         spectral_modulation = spectral_modulation * calibration_factor * l1_prescaling
     else:
@@ -622,8 +622,8 @@ async def start_fork(request, beam_no):
     log.info("Starting fork for beam {}...".format(beam_no))
     master.API.reauthorize()
     beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]
-    ip_addr = beam_info["ip_addr"]
+    rpc_server = beam_info["rpc_server"] # Sender node
+    ip_addr = "10.8.210.16" # Receiver node (currently cfan6)
     port = 3131
     log.debug(
         "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
@@ -649,8 +649,8 @@ async def stop_fork(request, beam_no):
     log.info("Stopping fork for beam {}...".format(beam_no))
     master.API.reauthorize()
     beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]
-    ip_addr = beam_info["ip_addr"]
+    rpc_server = beam_info["rpc_server"] # Sender node
+    ip_addr = "10.8.210.16" # Receiver node (currently cfan6)
     port = 3131
     log.debug(
         "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
