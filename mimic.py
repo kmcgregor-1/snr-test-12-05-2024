@@ -428,6 +428,7 @@ async def generate_pulse(request):
     # Create an array of spectral modulations to send to simpulse, and grab
     # all relevant parameters from the input regarding spectarl modulation
     spectral_model = np.ones(CHIME_nfreq)
+    beam_model = np.ones(CHIME_nfreq)
     gaussian_central_freq = pulse_pars["gaussian_central_freq"]
     gaussian_fwhm = pulse_pars["gaussian_fwhm"]
     running = pulse_pars["running"]
@@ -479,24 +480,21 @@ async def generate_pulse(request):
     if using_ra_dec and not sample_beam:
         log.info("Retrieving the sensitivity from the beam model using ra/dec...")
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        sensitivities = get_beam_sensitivities_skycoords(
+        beam_model = get_beam_sensitivities_skycoords(
             ra, dec, t_injection, beam_no, freqs
         )
-        spectral_model = spectral_model * sensitivities
     elif using_x_y and not sample_beam:
         log.info("Retrieving the sensitivity from the beam model using manual x/y...")
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        sensitivities = get_beam_sensitivities_beamcoords(
+        beam_model = get_beam_sensitivities_beamcoords(
             beam_x, beam_y, beam_no, freqs
         )
-        spectral_model = spectral_model * sensitivities
     elif sample_beam:
         log.info(
             "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
         )
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        sensitivities = beam_sampler(beam_no, freqs)
-        spectral_model = spectral_model * sensitivities
+        beam_model = beam_sampler(beam_no, freqs)
     else:
         log.info(
             "No (ra,dec)/(x,y)/sample_beam given, not applying beam model, continuing..."
@@ -547,6 +545,7 @@ async def generate_pulse(request):
 
     log.info("Creating spectral modulation list for simpulse...")
     pulse_pars["spectral_model"] = spectral_model.tolist()
+    pulse_pars["beam_model"] = beam_model.tolist()
 
     # Get the tcp server address for the given beam_no from frb-master
     # log.info("Retrieving rpc_server address for beam {}...".format(beam_no))
