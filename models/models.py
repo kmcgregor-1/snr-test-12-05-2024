@@ -59,10 +59,6 @@ class FRBInjections:
         "A boolean stating whether you want to make a plot of the injected pulse into an array of zeroes",
         required=False,
     )
-    conserve_fluence = doc.Boolean(
-        "A boolean stating whether fluence is to be conserved when applying a spectral modulation (ie: when applying spectral modulations, ensure the fluence afterward is same as the fluence before)",
-        required=False,
-    )
     apply_fluence_pipeline_calibration = doc.Boolean(
         "A boolean stating whether or not to apply the BF per Jy fluence calibration spectrum from the fluence pipeline",
         required=False,
