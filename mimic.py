@@ -103,6 +103,51 @@ CHIME_freq_lo_MHz = 400.1953125
 CHIME_nfreq = 16384
 CHIME_nt = 1024
 
+# As a part of the polyphase filterbank (PFB) technique, some of the fluence
+# of the pulse is lost to "ghost" images. Simulations were run to quantify
+# this effect, which resulted in corrections per 16 channels repeated across
+# the 16k channels of the band. Ziggy Pleunis wrote up a document detailing
+# this, and it can be found on the CHIME doclib by looking up his name
+pfb_bandpass = np.array(
+    [
+        0.52225748,
+        0.58330915,
+        0.6868705,
+        0.80121821,
+        0.89386546,
+        0.95477358,
+        0.98662733,
+        0.99942558,
+        0.99988676,
+        0.98905127,
+        0.95874124,
+        0.90094667,
+        0.81113021,
+        0.6999944,
+        0.59367968,
+        0.52614263,
+    ]
+)
+ghost_fraction = np.array(
+    [
+        0.6153307,
+        0.81554234,
+        0.93197548,
+        0.9785794,
+        0.98985761,
+        0.99494398,
+        0.99325186,
+        0.99588874,
+        0.99401113,
+        0.99476594,
+        0.9939824,
+        0.99200857,
+        0.97712371,
+        0.94350243,
+        0.84376553,
+        0.63381582,
+    ]
+)
 
 ####################
 # HELPER FUNCTIONS #
@@ -138,11 +183,13 @@ def gaussian(nfreq, f_c, f_low, f_hi, fwhm):
     -------
 
     gaussian_modulation: numpy array of np.float32
-        Numpy array containing a gaussian profile normalized to an amplitude of 1
+        Numpy array containing a gaussian profile normalized to conserve fluence
     """
     freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
     sigma = fwhm / (2 * np.sqrt(2 * np.log(2)))
     gaussian_modulation = np.exp(-1 / 2 * ((freq - f_c) / sigma) ** 2)
+    # Normalize so that the fluence of the intrinsic spectrum is conserved
+    gaussian_modulation *= 16384.0 / gaussian_modulation.sum()
     return gaussian_modulation
 
 
@@ -171,10 +218,12 @@ def empirical_spectral_model(nfreq, f_low, f_hi, spindex, running):
     -------
 
     empirical_modulation: numpy array of np.float32
-        Numpy array containing the spectral modulation of the model
+        Numpy array containing the spectral modulation of the model normalized to conserve fluence
     """
     freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
     empirical_modulation = (freq / f_low) ** (spindex + running * np.log(freq / f_low))
+    # Normalize so that the fluence of the intrinsic spectrum is conserved
+    empirical_modulation *= 16384.0 / empirical_modulation.sum()
     return empirical_modulation
 
 
@@ -486,9 +535,7 @@ async def generate_pulse(request):
     elif using_x_y and not sample_beam:
         log.info("Retrieving the sensitivity from the beam model using manual x/y...")
         freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        beam_model = get_beam_sensitivities_beamcoords(
-            beam_x, beam_y, beam_no, freqs
-        )
+        beam_model = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
     elif sample_beam:
         log.info(
             "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
@@ -528,7 +575,7 @@ async def generate_pulse(request):
         # Apply the factors which are applied to chime FRB baseband data
         # due to beamforming and calibration. Kiyoshi Masui figured out all
         # of these factors (though a factor of (# good frequencies)^2 is not
-        # applied here, as that number is not easily retrievable right now),
+        # applied here, as that number has been multiplied into the baseband data),
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
@@ -546,6 +593,10 @@ async def generate_pulse(request):
     log.info("Creating spectral modulation list for simpulse...")
     pulse_pars["spectral_model"] = spectral_model.tolist()
     pulse_pars["beam_model"] = beam_model.tolist()
+
+    # Check that the spectral model sums to ~16384, which it should if the intrinsic
+    # spectrum conserves fluence
+    log.info("Sum of the spectral modulation list: {}".format(np.sum(spectral_model)))
 
     # Get the tcp server address for the given beam_no from frb-master
     # log.info("Retrieving rpc_server address for beam {}...".format(beam_no))
@@ -621,8 +672,8 @@ async def start_fork(request, beam_no):
     log.info("Starting fork for beam {}...".format(beam_no))
     master.API.reauthorize()
     beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"] # Sender node
-    ip_addr = "10.8.210.16" # Receiver node (currently cfan6)
+    rpc_server = beam_info["rpc_server"]  # Sender node
+    ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
         "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
@@ -648,8 +699,8 @@ async def stop_fork(request, beam_no):
     log.info("Stopping fork for beam {}...".format(beam_no))
     master.API.reauthorize()
     beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"] # Sender node
-    ip_addr = "10.8.210.16" # Receiver node (currently cfan6)
+    rpc_server = beam_info["rpc_server"]  # Sender node
+    ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
         "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
