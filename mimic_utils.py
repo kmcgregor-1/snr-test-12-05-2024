@@ -1,108 +1,325 @@
-from frb_common import beam_model
-import numpy as np
-from datetime import datetime
 import requests
+import numpy as np
+import healpy as hp
 
-from astropy import units as u
-from astropy.coordinates import SkyCoord
-import ephem
-
+# Import the RPC client
 from ch_frb_l1.rpc_client import RpcClient
-from chime_frb_api import frb_master
+
+# Import the beam model and set the beam model configuration
+from frb_common import beam_model
+
+bm = beam_model.FutureCompositeBeamModel(
+    beam_model.current_config, interpolate_bad_freq=True
+)
+
+# As a part of the polyphase filterbank (PFB) technique, some of the fluence
+# of the pulse is lost to "ghost" images. Simulations were run to quantify
+# this effect, which resulted in corrections per 16 channels repeated across
+# the 16k channels of the band. Ziggy Pleunis wrote up a document detailing
+# this, and it can be found on the CHIME doclib by looking up his name
+pfb_bandpass = np.array(
+    [
+        0.52225748,
+        0.58330915,
+        0.6868705,
+        0.80121821,
+        0.89386546,
+        0.95477358,
+        0.98662733,
+        0.99942558,
+        0.99988676,
+        0.98905127,
+        0.95874124,
+        0.90094667,
+        0.81113021,
+        0.6999944,
+        0.59367968,
+        0.52614263,
+    ]
+)
+ghost_fraction = np.array(
+    [
+        0.6153307,
+        0.81554234,
+        0.93197548,
+        0.9785794,
+        0.98985761,
+        0.99494398,
+        0.99325186,
+        0.99588874,
+        0.99401113,
+        0.99476594,
+        0.9939824,
+        0.99200857,
+        0.97712371,
+        0.94350243,
+        0.84376553,
+        0.63381582,
+    ]
+)
+    
+
+#############
+# CONSTANTS #
+#############
 
 
-def angular_separation(ra_1, dec_1, ra_2, dec_2):
+# CHIME constants
+CHIME_freq_hi_MHz = 800.1953125
+CHIME_freq_lo_MHz = 400.1953125
+CHIME_nfreq = 16384
+CHIME_nt = 1024
+
+
+####################
+# HELPER FUNCTIONS #
+####################
+
+
+# ------------------
+# SPECTRAL MODIFIERS
+# ------------------
+
+
+def gaussian(nfreq, f_c, f_low, f_hi, fwhm):
     """
-    A function to calculate the angular separation of two coordinate ra/dec
-    on the celestial sphere.
+    Simple function to generate a gaussian array which will
+    modulate the frequency component of an injected pulse
+    with a gaussian envelope
 
-    NOTE: if both the first and second ra and dec values are numpy arrays
-    representing numerous sources, the arrays should all be the same size.
+    INPUT:
+    ------
+    
+    nfreq : int
+        The number of frequency channels in the pulse
+    f_c : float
+        The central frequency of the gaussian
+    f_low : float
+        The lowest frequency (in MHz) of the pulse (eg: 400 MHz for CHIME)
+    f_hi : float
+        The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
+    fwhm : float
+        The full width at half-maximum for the Gaussian envelope (in MHz)
+    
+    OUTPUT:
+    -------
+
+    gaussian_modulation: numpy array of np.float32
+        Numpy array containing a gaussian profile normalized to conserve fluence
+    """
+    freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
+    sigma = fwhm / (2 * np.sqrt(2 * np.log(2)))
+    gaussian_modulation = np.exp(-1 / 2 * ((freq - f_c) / sigma) ** 2)
+    # Normalize so that the fluence of the intrinsic spectrum is conserved
+    gaussian_modulation *= 16384.0 / gaussian_modulation.sum()
+    return gaussian_modulation
+
+
+def empirical_spectral_model(nfreq, f_low, f_hi, spindex, running):
+    """
+    Simple function to generate an array which can modulate the
+    spectrum of an injected pulse using the empirical FRB model
+    with spectral index and spectral running from the morphologies
+    working group
 
     INPUT:
     ------
 
-    ra_1 : float or np.array
-        The ra coordinate(s) of the first source(s) in deg
+    nfreq : int
+        The number of frequency channels in the pulse
+    f_low : float
+        The lowest frequency (in MHz) of the pulse (eg: 400 MHz for CHIME)
+    f_hi : float
+        The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
+    spindex : float
+        The spectral index of the pulse to be used in the empirical model
+    running : float
+        The spectral running of the pulse to be used in the empirical model
+
+    OUTPUT:
+    -------
+
+    empirical_modulation: numpy array of np.float32
+        Numpy array containing the spectral modulation of the model normalized to conserve fluence
+    """
+    freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
+    empirical_modulation = (freq / f_low) ** (spindex + running * np.log(freq / f_low))
+    # Normalize so that the fluence of the intrinsic spectrum is conserved
+    empirical_modulation *= 16384.0 / empirical_modulation.sum()
+    return empirical_modulation
+
+
+def get_beam_sensitivities_skycoords(ra, dec, t_inj, beam_number, freqs):
+    """
+    A function which uses the updated data driven primary beam model
+    to retrieve sensitivities of the beam for a given ra, dec, and time.
+
+    INPUT:
+    ------
+
+    ra : float
+        The right ascension in celestial coordinates (in degrees)
+    dec : float
+        The declination in celestial coordinates (in degrees)
+    t_inj : datetime
+        The time of injection for the burst which the beam model is being calculated
+    beam_number : int
+        The beam number which the injection will occur
+    freqs : numpy array
+        The array of frequencies for which to calculate the beam model
+
+    OUTPUT:
+    -------
+
+    sensitivities : numpy array
+        The array of sensitivities for the given ra, dec, time, and beam number
+    """
+    # Set beams as an array, necessary for bm function
+    beams = [beam_number]
+
+    # Get the beam (x, y) from given (ra, dec)
+    positions = bm.get_position_from_equatorial(ra, dec, t_inj)
+
+    sensitivities = bm.get_sensitivity(
+        beams=beams, positions=np.array(positions), freqs=freqs
+    ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
+    return sensitivities
+
+
+def get_beam_sensitivities_beamcoords(x, y, beam_number, freqs):
+    """
+    A function which uses the updated data driven primary beam model
+    to retrieve sensitivities of the beam for a given x,y.
+
+    INPUT:
+    ------
+
+    x : float
+        The beam model x position
+    y : float
+        The beam model y position
+    beam_number : int
+        The beam number which the injection will occur
+    freqs : numpy array
+        The array of frequencies for which to calculate the beam model
+
+    OUTPUT:
+    -------
+
+    sensitivities : numpy array
+        The array of sensitivities for the given x, y, and beam number
+    """
+    # Set beams as an array, necessary for bm function
+    beams = [beam_number]
+
+    # Get positions (array shape is due to bm function requirement)
+    positions = np.array([[x, y]])
+
+    # Calculate sensitivities
+    sensitivities = bm.get_sensitivity(
+        beams=beams, positions=positions, freqs=freqs
+    ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
+    return sensitivities
+
+
+def beam_sampler(beam_number, freqs):
+    """
+    A function which takes a given beam number and randomly samples the beam
+    model uniformly within the beam width
+
+    INPUT:
+    ------
+
+    beam_number : int
+        The number of the beam for which to calculate the combined, data driven
+        beam model
+    freqs : numpy array
+        The array of frequencies for which to calculate the beam model
+
+    OUTPUT:
+    -------
     
-    dec_1 : float or np.array
-        The dec coordinate(s) of the first source(s) in deg
-
-    ra_2 : float or np.array
-        The ra coordinate(s) of the second source(s) in deg
-    
-    dec_2 : float or np.array
-        The dec coordinate(s) of the second source(s) in deg
+    sensitivities : numpy array
+        The array of sensitivities for the given beam_number and frequencies
     """
-    ra_1_r = ra_1 * np.pi / 180
-    ra_2_r = ra_2 * np.pi / 180
-    dec_1_r = dec_1 * np.pi / 180
-    dec_2_r = dec_2 * np.pi / 180
-    num_1 = (np.cos(dec_2_r) * np.sin(ra_2_r - ra_1_r)) ** 2
-    num_2 = (
-        np.cos(dec_1_r) * np.sin(dec_2_r)
-        - np.sin(dec_1_r) * np.cos(dec_2_r) * np.cos(ra_2_r - ra_1_r)
-    ) ** 2
-    num = np.sqrt(num_1 + num_2)
-    den = np.sin(dec_1_r) * np.sin(dec_2_r) + np.cos(dec_1_r) * np.cos(
-        dec_2_r
-    ) * np.cos(ra_2_r - ra_1_r)
-    th = (180 / np.pi) * (np.arctan(num / den))
-    return th
+    # Set beams as an array, necessary for bm function
+    beams = [beam_number]
+
+    # Get the central (x,y) for beam 1064 @ 600 MHz
+    x_c, y_c = bm.get_beam_positions(beams, freqs=[bm.clamp_freq]).flatten()
+
+    # Get the beam widths (dx,dy) for beam 1064 @ bottom of the band
+    dx, dy = bm.get_beam_widths(beams, CHIME_freq_lo_MHz).flatten()
+
+    # Select some random positions within the beam width
+    x_rand = np.random.random() * 2 * dx - dx
+    y_rand = np.random.random() * 2 * dy - dy
+
+    # Get positions (array shape is due to bm function requirement)
+    positions = np.array([[x_c + x_rand, y_c + y_rand]])
+
+    # Calculate sensitivities
+    sensitivities = bm.get_sensitivity(
+        beams=beams, positions=positions, freqs=freqs
+    ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
+    return sensitivities
 
 
-# TODO: figure out the best way to prescribe potential side-lobe stuff. Don't
-# want this to get too complicated for now, though.
-def get_sensitive_beam(ra, dec, t_stamp):
+# ----------------------
+# TIME RELATED FUNCTIONS
+# ----------------------
+
+
+def get_frame0_time(url="http://carillon.chime:54321/get-frame0-time"):
     """
-    A function to calculate which beams are sensitive to a given SNR threshold
+    Make a request to recieve the GPS time for frame number 0
+
+    INPUT:
+    ------
+
+    url : string
+        The url from which to request the frame0 ctime
+
+    OUTPUT:
+    -------
+
+    frame0_ctime : int
+        The GPS time at frame 0, given as a us int
     """
-    # Assure using the proper speed of light and clamping
-    config = beam_model.current_config
-    config["speed_of_light_mode"] = "current"
-    config["use_1k_freqs_for_clamping"] = False
+    resp = requests.get(url)
+    tinfo = resp.json()
+    frame0_time = int(tinfo["frame0_ctime"] * 1e6)
+    return frame0_time
 
-    # Get the current beam model configuration
-    current_bm = beam_model.current_model_class(config)
 
-    # Create a list of all beams to feed the beam model
-    beams = np.arange(0, 256)
-    beams = np.hstack((beams, beams + 1000, beams + 2000, beams + 3000))
+def timestamp2fpga(time, frame0_ctime):
+    """ 
+    Returns the fpga frame number for a given timestamp and frame0 ctime. 
+  
+    INPUT: 
+    ------ 
+  
+    time : datetime 
+        The timestamp to turn to an FPGA frame number 
+  
+    frame0_ctime : datetime 
+        The frame0 ctime with which to correct the timestamp 
+  
+    OUTPUT: 
+    ------- 
+  
+    fpga_time : int 
+        The FPGA number corresponding to `time` 
+    """
+    fpga_time = int((time - frame0_ctime).astype(int) / 2.56)
+    return fpga_time
 
-    # Get the position of the beams
-    bm_positions = current_bm.get_beam_positions(
-        beams, freqs=[current_bm.clamp_freq]
-    ).squeeze()
-    print(bm_positions)
-    # Turn the beam model position x, y pairs to ra, dec pairs
-    ra_dec = []
-    t_dt = datetime.fromtimestamp(t_stamp)
-    for bm_pos in bm_positions:
-        ra_dec.append(
-            current_bm.get_equatorial_from_position(bm_pos[0], bm_pos[1], t_dt)
-        )
-    ra_dec = np.array(ra_dec)
-    ra_beams = ra_dec[:, 0]
-    dec_beams = ra_dec[:, 1]
 
-    # Find the closest beam to the ra, dec of the source
-    separation = angular_separation(ra_beams, dec_beams, ra, dec)
-    closest_beam = int(beams[np.argmin(separation)])
-
-    drao = current_bm.config["location"]
-    coord = SkyCoord(ra, dec, frame="icrs", unit=(u.deg, u.deg))
-    body = ephem.FixedBody()
-    body._ra = coord.ra.radian
-    body._dec = coord.dec.radian
-    transit = drao.next_transit(body, t_dt).datetime()
-    pos = np.array(
-        current_bm.get_position_from_equatorial(coord.ra.deg, coord.dec.deg, transit)
-    ).reshape(1, 2)
-    fs = np.linspace(400.1953125, 800.1953125, 16384, endpoint=False)
-    sensitivities = current_bm.get_sensitivity(closest_beam, pos, fs).squeeze()
-    avg_sensitivity = np.mean(sensitivities)
-
-    return closest_beam, avg_sensitivity
+def dm_sweep(dm):
+    # DM constant
+    k_DM = 1.0 / 2.41e-4
+    dt = k_DM * (1 / CHIME_freq_lo_MHz ** 2 - 1 / np.inf ** 2) * dm
+    return dt
 
 
 def get_bonsai_variances(beam_no, master):
@@ -110,14 +327,133 @@ def get_bonsai_variances(beam_no, master):
     A function to retrieve the bonsai variances from the L1 node via rpc_client
     for the given beam number.
     """
-    print("Retrieving rpc_server address for beam {}...".format(beam_no))
     rpc_server = master.parameters.get_beam_info(beam_no)["rpc_server"]
     # Use the "heavy" rpc port for retrieving variances
     if rpc_server.endswith("5555"):
         rpc_server = rpc_server.replace("5555", "5556")
-    print("rpc_server: {}".format(rpc_server))
 
-    servers = {"get-variances-test": rpc_server}
+    servers = {"get-variances": rpc_server}
     client = RpcClient(servers=servers)
     variances = client.get_bonsai_variances()
     return variances
+
+
+# ---------------------
+# RADIOMETER CONVERSION
+# ---------------------
+
+
+haslam_path = "/frb-archiver/haslam_map/haslam408_ds_Remazeilles2014.fits"
+haslam_lb = hp.read_map(haslam_path, dtype=float)
+haslam = hp.Rotator(coord=['G', 'C']).rotate_map_pixel(haslam_lb)  # change map to ra, dec coordinates
+nside = hp.npix2nside(len(haslam))
+
+
+def get_sky_temp(ra, dec):
+    """
+    Takes the destriped Haslam map available on the frb-archiver and calculates
+    the sky temperature at a given ra/dec
+
+    INPUT: 
+    ------ 
+  
+    ra : float
+        The right ascension of the sky coordinate to obtain the sky temperature
+    dec : float
+        The declination of the sky coordinate to obtain the sky temperature
+
+    OUTPUT: 
+    ------- 
+  
+    t_sky : float
+        The sky temperature (in Kelvin) of the chosen sky location at (ra, dec)
+    """
+    idx = hp.ang2pix(nside, ra, dec, lonlat=True)
+    t_sky = haslam[idx]
+    return t_sky
+
+def fluence_to_snr_radiometer(fluence, width, ra, dec):
+    """
+    Take a burst with a given fluence, width, ra, and dec, and calculate the SNR
+    expected for the burst using the radiometer equation. Some representative
+    values for the system temperature and gain are taken.
+
+    INPUT: 
+    ------ 
+  
+    fluence : float
+        The input fluence of the simulated burst in Jy s    
+    width : float
+        The input width of the simulated burst in ms
+    ra : float
+        The right ascension of the sky coordinate to obtain the sky temperature
+    dec : float
+        The declination of the sky coordinate to obtain the sky temperature
+
+    OUTPUT: 
+    ------- 
+  
+    snr : float
+        The estimated resulting SNR using the radiometer equation
+    """
+    t_rec = 50. # K
+    t_sky = get_sky_temp(ra, dec)
+    g = 1.
+    n_p = 2. # Number of polarisations
+    bw = 400. # Bandwidth in MHz
+    
+    # Radiometer equation, see e.g. Handbook of Pulsar Astronomy by Lorimer & Kramer
+    snr = fluence * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
+    return snr
+
+
+#---------------
+# BEAM POSITIONS
+#---------------
+
+
+def get_beam_centre(beam_no):
+    """
+    Get the centre of the beam at the clamping frequency using the beam model
+
+    INPUT: 
+    ------ 
+  
+    beam_no : int
+        The beam number to calculate the beam centre for
+
+    OUTPUT: 
+    ------- 
+  
+    beam_x : float
+        The x coordinate of the beam centre at the clamping frequency
+    beam_y : float
+        The y coordinate of the beam centre at the clamping frequency
+    """
+    beam_x, beam_y = np.squeeze(bm.get_beam_positions(beam_no, freqs=bm.clamp_freq))
+    return beam_x, beam_y
+
+
+def get_beam_centre_skycoords(beam_no, t_inj):
+    """
+    Get the centre of the beam at the clamping frequency using the beam model
+
+    INPUT: 
+    ------ 
+  
+    beam_no : int
+        The beam number to calculate the beam centre for
+    t_inj : datetime
+        The time of injection for the burst which the beam model is being calculated
+
+    OUTPUT: 
+    ------- 
+  
+    ra : float
+        The ra of the beam centre at the clamping frequency
+    dec : float
+        The dec of the beam centre at the clamping frequency
+    """
+    beam_x, beam_y = get_beam_centre(beam_no)
+    ra, dec = np.squeeze(bm.get_equatorial_from_position(beam_x, beam_y, t_inj))
+    return ra, dec

@@ -31,27 +31,11 @@ from models import models
 # CHIME/FRB API
 from chime_frb_api import frb_master
 
-# Beam model
-from frb_common import beam_model
-
 # RpcClient import
 from ch_frb_l1.rpc_client import RpcClient
 
 # Utilities for mimic API
-from mimic_utils import get_bonsai_variances
-
-# Import the beam model and set the beam model configuration
-from frb_common import beam_model
-
-bm = beam_model.FutureCompositeBeamModel(
-    beam_model.current_config, interpolate_bad_freq=True
-)
-
-# Use glob to get the latest CygA calibration spectrum
-from glob import glob
-
-cal_path = "/frb-archiver/flux_calibration_products/CYG_A/frb_CYG_A*beam_1105*.npz"
-cal_files = glob(cal_path).sort()
+from mimic_utils import *
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -94,322 +78,40 @@ master = frb_master.FRBMaster(
 # Datetime formatting
 date_format = "%Y-%m-%dT%H:%M:%S.%fZ"
 
-# DM constant
-k_DM = 1.0 / 2.41e-4
-
 # CHIME constants
 CHIME_freq_hi_MHz = 800.1953125
 CHIME_freq_lo_MHz = 400.1953125
 CHIME_nfreq = 16384
 CHIME_nt = 1024
 
-# As a part of the polyphase filterbank (PFB) technique, some of the fluence
-# of the pulse is lost to "ghost" images. Simulations were run to quantify
-# this effect, which resulted in corrections per 16 channels repeated across
-# the 16k channels of the band. Ziggy Pleunis wrote up a document detailing
-# this, and it can be found on the CHIME doclib by looking up his name
-pfb_bandpass = np.array(
-    [
-        0.52225748,
-        0.58330915,
-        0.6868705,
-        0.80121821,
-        0.89386546,
-        0.95477358,
-        0.98662733,
-        0.99942558,
-        0.99988676,
-        0.98905127,
-        0.95874124,
-        0.90094667,
-        0.81113021,
-        0.6999944,
-        0.59367968,
-        0.52614263,
-    ]
-)
-ghost_fraction = np.array(
-    [
-        0.6153307,
-        0.81554234,
-        0.93197548,
-        0.9785794,
-        0.98985761,
-        0.99494398,
-        0.99325186,
-        0.99588874,
-        0.99401113,
-        0.99476594,
-        0.9939824,
-        0.99200857,
-        0.97712371,
-        0.94350243,
-        0.84376553,
-        0.63381582,
-    ]
-)
 
-####################
-# HELPER FUNCTIONS #
-####################
+###################
+# ASYNC FUNCTIONS #
+###################
 
-
-# ------------------
-# SPECTRAL MODIFIERS
-# ------------------
-
-
-def gaussian(nfreq, f_c, f_low, f_hi, fwhm):
-    """
-    Simple function to generate a gaussian array which will
-    modulate the frequency component of an injected pulse
-    with a gaussian envelope
-
-    INPUT:
-    ------
     
-    nfreq : int
-        The number of frequency channels in the pulse
-    f_c : float
-        The central frequency of the gaussian
-    f_low : float
-        The lowest frequency (in MHz) of the pulse (eg: 400 MHz for CHIME)
-    f_hi : float
-        The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
-    fwhm : float
-        The full width at half-maximum for the Gaussian envelope (in MHz)
-    
-    OUTPUT:
-    -------
-
-    gaussian_modulation: numpy array of np.float32
-        Numpy array containing a gaussian profile normalized to conserve fluence
+async def async_post(url, json_dict=None):
     """
-    freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
-    sigma = fwhm / (2 * np.sqrt(2 * np.log(2)))
-    gaussian_modulation = np.exp(-1 / 2 * ((freq - f_c) / sigma) ** 2)
-    # Normalize so that the fluence of the intrinsic spectrum is conserved
-    gaussian_modulation *= 16384.0 / gaussian_modulation.sum()
-    return gaussian_modulation
-
-
-def empirical_spectral_model(nfreq, f_low, f_hi, spindex, running):
-    """
-    Simple function to generate an array which can modulate the
-    spectrum of an injected pulse using the empirical FRB model
-    with spectral index and spectral running from the morphologies
-    working group
+    An asynchronous function to send a request to the simpulse container
+    or frb-master, await a response, and allow the application in the meantime
+    to send more requests.
 
     INPUT:
     ------
 
-    nfreq : int
-        The number of frequency channels in the pulse
-    f_low : float
-        The lowest frequency (in MHz) of the pulse (eg: 400 MHz for CHIME)
-    f_hi : float
-        The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
-    spindex : float
-        The spectral index of the pulse to be used in the empirical model
-    running : float
-        The spectral running of the pulse to be used in the empirical model
+    url : str
+        The destination url used to make the request
+    json : dict
+        The dictionary for the post to either the simpulse container or frb-master
 
-    OUTPUT:
-    -------
-
-    empirical_modulation: numpy array of np.float32
-        Numpy array containing the spectral modulation of the model normalized to conserve fluence
-    """
-    freq = np.linspace(f_low, f_hi, nfreq, dtype=np.float32)
-    empirical_modulation = (freq / f_low) ** (spindex + running * np.log(freq / f_low))
-    # Normalize so that the fluence of the intrinsic spectrum is conserved
-    empirical_modulation *= 16384.0 / empirical_modulation.sum()
-    return empirical_modulation
-
-
-def get_beam_sensitivities_skycoords(ra, dec, t_inj, beam_number, freqs):
-    """
-    A function which uses the updated data driven primary beam model
-    to retrieve sensitivities of the beam for a given ra, dec, and time.
-
-    INPUT:
-    ------
-
-    ra : float
-        The right ascension in celestial coordinates (in degrees)
-    dec : float
-        The declination in celestial coordinates (in degrees)
-    t_inj : datetime
-        The time of injection for the burst which the beam model is being calculated
-    beam_number : int
-        The beam number which the injection will occur
-    freqs : numpy array
-        The array of frequencies for which to calculate the beam model
-
-    OUTPUT:
-    -------
-
-    sensitivities : numpy array
-        The array of sensitivities for the given ra, dec, time, and beam number
-    """
-    # Set beams as an array, necessary for bm function
-    beams = [beam_number]
-
-    # Get the beam (x, y) from given (ra, dec)
-    positions = bm.get_position_from_equatorial(ra, dec, t_inj)
-
-    sensitivities = bm.get_sensitivity(
-        beams=beams, positions=np.array(positions), freqs=freqs
-    ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
-    return sensitivities
-
-
-def get_beam_sensitivities_beamcoords(x, y, beam_number, freqs):
-    """
-    A function which uses the updated data driven primary beam model
-    to retrieve sensitivities of the beam for a given x,y.
-
-    INPUT:
-    ------
-
-    x : float
-        The beam model x position
-    y : float
-        The beam model y position
-    beam_number : int
-        The beam number which the injection will occur
-    freqs : numpy array
-        The array of frequencies for which to calculate the beam model
-
-    OUTPUT:
-    -------
-
-    sensitivities : numpy array
-        The array of sensitivities for the given x, y, and beam number
-    """
-    # Set beams as an array, necessary for bm function
-    beams = [beam_number]
-
-    # Get positions (array shape is due to bm function requirement)
-    positions = np.array([[x, y]])
-
-    # Calculate sensitivities
-    sensitivities = bm.get_sensitivity(
-        beams=beams, positions=positions, freqs=freqs
-    ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
-    return sensitivities
-
-
-def beam_sampler(beam_number, freqs):
-    """
-    A function which takes a given beam number and randomly samples the beam
-    model uniformly within the beam width
-
-    INPUT:
-    ------
-
-    beam_number : int
-        The number of the beam for which to calculate the combined, data driven
-        beam model
-    freqs : numpy array
-        The array of frequencies for which to calculate the beam model
-
-    OUTPUT:
-    -------
-    
-    sensitivities : numpy array
-        The array of sensitivities for the given beam_number and frequencies
-    """
-    # Set beams as an array, necessary for bm function
-    beams = [beam_number]
-
-    # Get the central (x,y) for beam 1064 @ 600 MHz
-    x_c, y_c = bm.get_beam_positions(beams, freqs=[bm.clamp_freq]).flatten()
-
-    # Get the beam widths (dx,dy) for beam 1064 @ bottom of the band
-    dx, dy = bm.get_beam_widths(beams, CHIME_freq_lo_MHz).flatten()
-
-    # Select some random positions within the beam width
-    x_rand = np.random.random() * 2 * dx - dx
-    y_rand = np.random.random() * 2 * dy - dy
-
-    # Get positions (array shape is due to bm function requirement)
-    positions = np.array([[x_c + x_rand, y_c + y_rand]])
-
-    # Calculate sensitivities
-    sensitivities = bm.get_sensitivity(
-        beams=beams, positions=positions, freqs=freqs
-    ).flatten()  # usually returned array has 3 axes, so flatten to (16384,)
-    return sensitivities
-
-
-# ----------------------
-# TIME RELATED FUNCTIONS
-# ----------------------
-
-
-def get_frame0_time(url="http://carillon.chime:54321/get-frame0-time"):
-    """
-    Make a request to recieve the GPS time for frame number 0
-
-    INPUT:
-    ------
-
-    url : string
-        The url from which to request the frame0 ctime
-
-    OUTPUT:
-    -------
-
-    frame0_ctime : int
-        The GPS time at frame 0, given as a us int
-    """
-    resp = requests.get(url)
-    tinfo = resp.json()
-    frame0_time = int(tinfo["frame0_ctime"] * 1e6)
-    return frame0_time
-
-
-def timestamp2fpga(time, frame0_ctime):
-    """ 
-    Returns the fpga frame number for a given timestamp and frame0 ctime. 
-  
-    INPUT: 
-    ------ 
-  
-    time : datetime 
-        The timestamp to turn to an FPGA frame number 
-  
-    frame0_ctime : datetime 
-        The frame0 ctime with which to correct the timestamp 
-  
     OUTPUT: 
     ------- 
-  
-    fpga_time : int 
-        The FPGA number corresponding to `time` 
+    
+    resp : response object
+        The API response from the request
     """
-    fpga_time = int((time - frame0_ctime).astype(int) / 2.56)
-    return fpga_time
-
-
-def dm_sweep(dm):
-    dt = k_DM * (1 / 400 ** 2 - 1 / np.inf ** 2) * dm
-    return dt
-
-
-# ---
-# ETC
-# ---
-
-
-def event_scrubber():
-    """
-    The event scrubber takes in the sky location and time for FRBs in a
-    population and axes any events that would likely be far below the
-    detection threshold.
-    """
-    pass
+    response = await requests.post(url, json=json_dict)
+    return response
 
 
 #####################
@@ -478,6 +180,8 @@ async def generate_pulse(request):
     # all relevant parameters from the input regarding spectarl modulation
     spectral_model = np.ones(CHIME_nfreq)
     beam_model = np.ones(CHIME_nfreq)
+    pulse_width_ms = pulse_pars["pulse_width_ms"]
+    fluence = pulse_pars["fluence"]
     gaussian_central_freq = pulse_pars["gaussian_central_freq"]
     gaussian_fwhm = pulse_pars["gaussian_fwhm"]
     running = pulse_pars["running"]
@@ -488,10 +192,10 @@ async def generate_pulse(request):
     beam_y = pulse_pars["beam_y"]
     beam_no = pulse_pars["beam_no"]
     sample_beam = pulse_pars["sample_beam"]
-    apply_fluence_pipeline_calibration = pulse_pars[
-        "apply_fluence_pipeline_calibration"
-    ]
     apply_calibration_factor = pulse_pars["apply_calibration_factor"]
+    apply_beam_model = pulse_pars["apply_beam_model"]
+    use_ra_dec = pulse_pars["use_ra_dec"]
+    use_manual_xy = pulse_pars["use_manual_xy"]
 
     # If gaussian parameters are given, and not using the empirical model
     using_empirical_model = spindex or running
@@ -524,27 +228,32 @@ async def generate_pulse(request):
     # spectrum once again. Note a decision is made here as to how exactly to
     # obtain the beam model position: either using ra/dec, using manual x/y, or
     # sampling within the beam width
-    using_ra_dec = ra or dec
-    using_x_y = beam_x or beam_y
-    if using_ra_dec and not sample_beam:
-        log.info("Retrieving the sensitivity from the beam model using ra/dec...")
-        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        beam_model = get_beam_sensitivities_skycoords(
-            ra, dec, t_injection, beam_no, freqs
-        )
-    elif using_x_y and not sample_beam:
-        log.info("Retrieving the sensitivity from the beam model using manual x/y...")
-        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        beam_model = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
-    elif sample_beam:
-        log.info(
-            "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
-        )
-        freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-        beam_model = beam_sampler(beam_no, freqs)
+    
+    # Base condition: should the beam model be applied?
+    if apply_beam_model:
+        # Secondary conditions: will we be using ra/dec to apply the beam model,
+        # manual x/y, sampling the beam width, or defaulting to beam centre?
+        if use_ra_dec and not sample_beam:
+            log.info("Retrieving the sensitivity from the beam model using ra/dec...")
+            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+            beam_model = get_beam_sensitivities_skycoords(
+                ra, dec, t_injection, beam_no, freqs
+            )
+        elif not use_ra_dec and not sample_beam:
+            log.info("Retrieving the sensitivity from the beam model using manual x/y...")
+            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+            if not use_manual_xy:
+                beam_x, beam_y = get_beam_centre(beam_no)
+            beam_model = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
+        elif sample_beam:
+            log.info(
+                "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
+            )
+            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+            beam_model = beam_sampler(beam_no, freqs)
     else:
         log.info(
-            "No (ra,dec)/(x,y)/sample_beam given, not applying beam model, continuing..."
+            "apply_beam_model = False, not applying beam model, continuing..."
         )
 
     # Apply calibration factor chosen
@@ -555,21 +264,7 @@ async def generate_pulse(request):
     # injected data is artificially a factor 1e4 higher than real data. Thus
     # we must account for that in the fluence calibration
     l1_prescaling = 1e-4
-    if apply_fluence_pipeline_calibration:
-        log.info("Applying latest calibration from the fluence calibration pipeline...")
-        cal_fn = cal_files[-1]
-
-        # Load the calibration spectrum of the latest CygA calibration
-        # This spectrum is obtained by taking CygA's transit through the 1105
-        # beam, subtracting the off-source spectrum (removing sky noise),
-        # and then dividing by the FFT part of the beam model to remove spikes
-        # Applying this calibration to data in Jy units should turn said data
-        # into something with BF units, granted the appropriate beam model
-        # correction is applied for the given beam location.
-        bf_per_jy_spec = np.load(cal_fn)["calibration_spectrum"]  # BF/Jy
-        spectral_model = spectral_model * bf_per_jy_spec * l1_prescaling
-
-    elif apply_calibration_factor:
+    if apply_calibration_factor:
         log.info("Applying static calibration factor...")
 
         # Apply the factors which are applied to chime FRB baseband data
@@ -581,7 +276,7 @@ async def generate_pulse(request):
         calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
         log.info(
             "Input BF s fluence: {}".format(
-                pulse_pars["fluence"] * calibration_factor * l1_prescaling
+                fluence * calibration_factor * l1_prescaling
             )
         )
         spectral_model = spectral_model * calibration_factor * l1_prescaling
@@ -596,27 +291,28 @@ async def generate_pulse(request):
 
     # Check that the spectral model sums to ~16384, which it should if the intrinsic
     # spectrum conserves fluence
-    log.info("Sum of the spectral modulation list: {}".format(np.sum(spectral_model)))
+    should_be_16384 = np.sum(spectral_model) / (calibration_factor * l1_prescaling)
+    log.info("Sum of the spectral modulation list: {}".format(should_be_16384))
 
-    # Get the tcp server address for the given beam_no from frb-master
-    # log.info("Retrieving rpc_server address for beam {}...".format(beam_no))
-    # frb_master_url = frb_master_base_url + "/v1/parameters/get-beam-info/{}".format(
-    #    beam_no
-    # )
-    # resp = requests.get(frb_master_url)
-    # rpc_server = resp.json()["rpc_server"]
-    # Use the "heavy" rpc port for data injection
-    # if rpc_server.endswith("5555"):
-    #    rpc_server = rpc_server.replace("5555", "5556")
-    # log.info("rpc_server: {}".format(rpc_server))
+    # Use the radiometer equation to determine what the SNR for the given fluence
+    # and width should be
+    if not use_ra_dec:
+        ra, dec = get_beam_centre_skycoords(beam_no, t_injection) 
+    pulse_pars["snr_radiometer"] = fluence_to_snr_radiometer(
+        fluence,
+        pulse_width_ms,
+        ra,
+        dec
+    ) 
 
     # Make a request to the set of simpulse containers running on the cluster
     # as a part of the injections stack to inject a pulse
     simpulse_url = "http://{}:{}/inject-pulse".format(
         MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
     )
-    resp = requests.post(simpulse_url, json=pulse_pars)
+    resp = async_post(simpulse_url, json_dict=pulse_pars)
     log.info("response status: {}".format(resp.status_code))
+    
     if resp.status_code == 200:
         log.info("Injection successful! Inserting to database...")
         # Set frb-master dictionary
@@ -646,13 +342,18 @@ async def generate_pulse(request):
                     "apply_fluence_pipeline_calibration"
                 ],
                 "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
+                "use_ra_dec": pulse_pars["use_ra_dec"],
+                "use_manual_xy": pulse_pars["use_manual_xy"],
+                "snr_radiometer": pulse_pars["snr_radiometer"],
+                "sample_beam": pulse_pars["sample_beam"],
+                "apply_beam_model": pulse_pars["apply_beam_model"]
             },
         }
         # Remove the frb_master_url that's used for the simpulse container
         frb_master_base_url = pulse_pars.pop("frb_master_base_url")
         frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
         log.info("frb_master_url: {}".format(frb_master_url))
-        resp = requests.post(frb_master_url, json=injection_dict)
+        resp = async_post(frb_master_url, json_dict=injection_dict)
         uuid = resp.json()["uuid"]
         log.info("Inserted injection into the database with uuid {}".format(uuid))
         return json(uuid)

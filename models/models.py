@@ -4,6 +4,7 @@ from sanic_openapi import doc
 # FRBInjections Model #
 #######################
 
+
 # This class acts as a list of models for the injection service API. It gives
 # a list of parameters, their types, and whether they are required for the
 # pulse generation endpoint.
@@ -65,6 +66,18 @@ class FRBInjections:
     )
     apply_calibration_factor = doc.Boolean(
         "A boolean stating whether or not to apply the calibration factors introduced from the pipeline to the data. Not applied if apply_fluence_pipeline_calibration is True",
+        required=False,
+    ),
+    apply_beam_model = doc.Boolean(
+        "A boolean stating whether or not to apply the beam model. Set true to apply the beam model, by default the central x/y of the beam will be applied",
+        required=False,
+    )
+    use_ra_dec = doc.Boolean(
+        "A boolean stating whether or not to use ra/dec when applying the beam model. Set True to use ra/dec",
+        required=False,
+    )
+    use_manual_xy = doc.Boolean(
+        "A boolean stating whether or not to use manual x/y coordinates when applying the beam model. Set True to use manual x/y coordinates",
         required=False,
     )
     sample_beam = doc.Boolean(
