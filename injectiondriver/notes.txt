@@ -1,0 +1,48 @@
+{
+  "timeout_sec": 600,
+  "injection_program": "test",
+  "injection_program_id": "test",
+  "ra": 0.0,
+  "dec": 0.0,
+  "beam_x": 0.0,
+  "beam_y": 0.0,
+  "beam_no": 1064,
+  "dm": 666.0,
+  "tau_1_ghz": 0.0,
+  "pulse_width_ms": 3.0,
+  "snr": 0.0,
+  "fluence": 0.1,
+  "spindex": 0.0,
+  "running": 0.0,
+  "injection_time": "2020-01-31T22:50:00.000000Z",
+  "gaussian_central_freq": 0.0,
+  "gaussian_fwhm": 0.0,
+  "plot": false,
+  "conserve_fluence": false,
+  "apply_fluence_pipeline_calibration": false,
+  "apply_calibration_factor": true,
+  "sample_beam": false
+}
+
+
+injection_schedule:
+frb
+        ("loc_ind", np.int64),
+        ("dm", np.float64),
+        ("width", np.float64),
+        ("scat_ref", np.float64),
+        ("spec_coeffs", np.float64, NSPEC_PARAMS),
+        ("x", np.float64),
+        ("y", np.float64),
+        ("ra", np.float64),
+        ("dec", np.float64),
+        ("toa_inf", np.float64),
+        ("toa_inf_offset", np.float64),
+	
+freqs
+	1024 frequencies
+
+to_inject
+	idx
+	beam_no
+	spectrum?
