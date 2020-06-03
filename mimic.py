@@ -416,6 +416,22 @@ async def stop_fork(request, beam_no):
     return json(True)
 
 
+@app.get("/received_beams")
+async def received_beams(request):
+    ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
+    port = 3131
+    servers = {"receiver_node": "tcp://10.8.210.16:5555"} # cfan6
+    client = RpcClient(servers=servers)
+    resp = client.get_statistics()[0]
+    log.debug("RpcClient response: {}".format(resp))
+
+    # first two entries are for the cpu process stats
+    # index 2 onwards refers to the beams.
+    received_beams = [x[b'beam_id'] for x in resp[2:]]
+
+    return json(received_beams)
+
+
 @app.route("/test-get-variances", methods=["POST"], strict_slashes=True)
 @doc.consumes(models.FRBInjections, location="body")
 async def get_variances(request):
