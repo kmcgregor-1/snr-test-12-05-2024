@@ -14,8 +14,8 @@ from definitions import DEFAULT_INJ_DICT, INJ_DATE_FORMAT, FRB_DTYPE
 
 from injection_handler import InjectionHandler
 
-MIMIC_URL = "http://frb-vsop:8220/mimic/v1" # correct later
-FRBMASTER_URL = "http://frb-vsop:8001/v2/mimic/" # correct later
+MIMIC_URL = "http://frb-vsop:8220/" # correct later
+FRBMASTER_URL = "http://frb-vsop:8001/" # correct later
 
 class InjectionDriver(object):
     def __init__(self, filename, num_beams,
@@ -48,7 +48,6 @@ class InjectionDriver(object):
 
         self.update_thread = threading.Thread(self.update_loop)
         self.update_thread.start()
-
 
     def run_loop(self):
 
@@ -122,7 +121,7 @@ class InjectionDriver(object):
         """
         Start beam duplication for beam_no
         """
-        r = requests.post(self.url+'/start-fork/{:d}'.format(beam_no))
+        r = requests.post(self.mimic_url+'/start-fork/{:d}'.format(beam_no))
         return r.status_code
 
 
@@ -130,7 +129,8 @@ class InjectionDriver(object):
         """
         Stop beam duplication for beam_no
         """
-        r = requests.post(self.url+'/stop-fork/{:d}'.format(beam_no))
+        # http://localhost:8221/start-fork/1064
+        r = requests.post(self.mimic_url+'/stop-fork/{:d}'.format(beam_no))
         return r.status_code
 
     
@@ -138,22 +138,38 @@ class InjectionDriver(object):
         """
         Updates the injected_flags in the injection file from the injection database.
         """
-        r = requests.get(self.frbmaster_url+'/v2/get_injections_by_program/{}'.format(self.filename))
+        r = requests.get(self.frbmaster_url+'/v2/mimic/injection/program/{}'.format(self.filename))
         injections = r.json()['injections']
 
-        injection_ids = []
-        for inj in injections:
-            injection_ids.append(inj['injection_program_id'])
+        injection_ids = [inj['injection_program_id'] for inj in injections]
+        beams = [inj['beams'][0] for inj in injections]
 
-        
+        for i in range(len(injection_ids)):
+            try:
+                injection_id = int(injection_ids[i])
+                self.update_frb_injection_in_file(beams[i], injection_id)
+            except ValueError:
+                self.logger.warning("Could not convert injection ID {} to int".format(injection_ids[i]))
 
-    
+        self.fh.flush()
+
+    def update_frb_injection_in_file(beam_no, injection_id):
+        try:
+            self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)][injection_id]['injected']=True
+        except IndexError as e:
+            self.logger.warning('Injection ID {} not found in beam {}. Cannot update injection flag'.format(injection_id, beam_no))
+
+
+    def read_frbs_for_beam(beam_no):
+        return self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)]
+
+
     def make_random_beam_order(self):
         """
         Makes a list of randomized beam order for injection
         """
-
-        # update the list of frbs that has been injected already
+        
+        
         
         
         
