@@ -1,0 +1,43 @@
+version: '3'
+
+services:
+  mimic-api:
+    image: chimefrb/mimic:develop
+    container_name: mimic-api
+    environment:
+      - MIMIC_HOST=0.0.0.0
+      - MIMIC_PORT=8220
+      - SIMPULSE_HOST=mimic-simpulse
+      - SIMPULSE_PORT=8221
+      - FRB_MASTER_HOST=frb-vsop.chime
+      - FRB_MASTER_PORT=8001
+      - DEBUG=0
+    ports:
+      - "8220:8220"
+    links:
+      - mimic-simpulse
+    volumes:
+      - /data/frb-archiver:/frb-archiver
+      - /home/marcusmerryfield/mimic:/mimic
+    command: python -u mimic.py
+    networks:
+      network_merry:
+        aliases:
+          - mimic-api
+
+  mimic-simpulse:
+    image: chimefrb/simpulse:latest
+    container_name: mimic-simpulse
+    ports:
+      - "8221:8221"
+    volumes:
+      - /data/frb-archiver:/frb-archiver
+      - /home/marcusmerryfield/simpulse:/simpulse
+    command: python -u simpulse_app.py
+    networks:
+      network_merry:
+        aliases:
+          - mimic-simpulse 
+
+networks:
+  network_merry:

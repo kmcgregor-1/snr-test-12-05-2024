@@ -102,3 +102,12 @@ venv.bak/
 
 # mypy
 .mypy_cache/
+
+# swp files
+*.swp
+
+# File I use to just test API stuff
+mimic-test.py
+
+# testing variances with plots
+test_variances.png

@@ -1,0 +1,453 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+
+# Logging
+import logging
+
+# For interfacing with frb-master/simpulse container
+import requests
+
+# Environment variables
+from os import environ
+
+# numpy
+import numpy as np
+
+# datetime
+from datetime import datetime, timedelta
+
+# API imports
+from sanic import Sanic
+from sanic_openapi import swagger_blueprint, doc
+from sanic.response import json, file_stream, stream
+from sanic.exceptions import ServerError
+
+# Asynchronous processing
+import asyncio
+
+# Import data models
+from models import models
+
+# CHIME/FRB API
+from chime_frb_api import frb_master
+
+# RpcClient import
+from ch_frb_l1.rpc_client import RpcClient
+
+# Utilities for mimic API
+from mimic_utils import *
+
+# Logging Config
+LOGGING_CONFIG = {}
+logging_format = "[%(asctime)s] %(process)d-%(levelname)s "
+logging_format += "%(module)s::%(funcName)s():l%(lineno)d: "
+logging_format += "%(message)s"
+
+# Configure Logging
+logging.basicConfig(format=logging_format, level=logging.DEBUG)
+log = logging.getLogger()
+
+# Create the mimic app
+app = Sanic("mimic", log_config=LOGGING_CONFIG)
+
+# OpenAPI blueprints
+app.blueprint(swagger_blueprint)
+
+# API configuration from environment variables
+MIMIC_CONFIG = {
+    "mimic_host": environ.get("MIMIC_HOST", default="0.0.0.0"),
+    "mimic_port": environ.get("MIMIC_PORT", default="8220"),
+    "simpulse_host": environ.get("SIMPULSE_HOST", default="0.0.0.0"),
+    "simpulse_port": environ.get("SIMPULSE_PORT", default="8221"),
+    "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
+    "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
+}
+
+master = frb_master.FRBMaster(
+    base_url="http://{}:{}".format(
+        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
+    )
+)
+
+
+#############
+# CONSTANTS #
+#############
+
+
+# Datetime formatting
+date_format = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+# CHIME constants
+CHIME_freq_hi_MHz = 800.1953125
+CHIME_freq_lo_MHz = 400.1953125
+CHIME_nfreq = 16384
+CHIME_nt = 1024
+
+
+###################
+# ASYNC FUNCTIONS #
+###################
+
+    
+async def async_post(url, json_dict=None):
+    """
+    An asynchronous function to send a request to the simpulse container
+    or frb-master, await a response, and allow the application in the meantime
+    to send more requests.
+
+    INPUT:
+    ------
+
+    url : str
+        The destination url used to make the request
+    json : dict
+        The dictionary for the post to either the simpulse container or frb-master
+
+    OUTPUT: 
+    ------- 
+    
+    resp : response object
+        The API response from the request
+    """
+    response = await requests.post(url, json=json_dict)
+    return response
+
+
+#####################
+# MIMIC APPLICATION #
+#####################
+
+
+# Listener to ensure everything is properly set up for mimic to work before
+# the server process begins
+@app.listener("before_server_start")
+async def setup(app, loop):
+    pass
+
+
+@app.listener("after_server_start")
+async def notify_server_started(app, loop):
+    log.info("Mimic server successfully started")
+
+
+# Route for generating a pulse
+@app.route("/generate-pulse", methods=["POST"], strict_slashes=True)
+@doc.summary("Generate an array of intensities using simpulse")
+@doc.consumes(models.FRBInjections, location="body")
+async def generate_pulse(request):
+    log.info("Beginning generate-pulse routine...")
+    frb_master_base_url = "http://{}:{}".format(
+        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
+    )
+
+    # Unpack requested arguments (a model for the pulse parameters
+    # to be sent can be found in `models/models.py`)
+    pulse_pars = request.json
+
+    # Set CHIME constants
+    pulse_pars["nt"] = CHIME_nt
+    pulse_pars["nfreq"] = CHIME_nfreq
+    pulse_pars["freq_hi_MHz"] = CHIME_freq_hi_MHz
+    pulse_pars["freq_lo_MHz"] = CHIME_freq_lo_MHz
+
+    # Determine the fpga frame number for the injection
+    t_injection = pulse_pars["injection_time"]
+    t_injection = datetime.strptime(t_injection, date_format)
+    t_injection_np = np.datetime64(t_injection)
+
+    # Set fpga0 of the injection time
+    frame0_ctime = get_frame0_time()
+    fpga0_injection = timestamp2fpga(t_injection_np, frame0_ctime)
+    pulse_pars["timestamp_fpga_injection"] = fpga0_injection
+
+    # Determine the expected detection time
+    dm_sweep_s = dm_sweep(pulse_pars["dm"])
+    t_expected = t_injection + timedelta(seconds=dm_sweep_s)
+    t_expected_np = np.datetime64(t_expected)
+    t_expected_str = datetime.strftime(t_expected, date_format)
+    pulse_pars["t_expected"] = t_expected_str
+
+    # Set fpga0 for the expected arrival
+    fpga0_expected = timestamp2fpga(t_expected_np, frame0_ctime)
+    pulse_pars["timestamp_fpga_expected"] = fpga0_expected
+
+    # Set the frb master url for use in the simpulse container
+    pulse_pars["frb_master_base_url"] = frb_master_base_url
+    log.info("pulse_pars: {}".format(pulse_pars))
+
+    # Create an array of spectral modulations to send to simpulse, and grab
+    # all relevant parameters from the input regarding spectarl modulation
+    spectral_model = np.ones(CHIME_nfreq)
+    beam_model = np.ones(CHIME_nfreq)
+    pulse_width_ms = pulse_pars["pulse_width_ms"]
+    fluence = pulse_pars["fluence"]
+    gaussian_central_freq = pulse_pars["gaussian_central_freq"]
+    gaussian_fwhm = pulse_pars["gaussian_fwhm"]
+    running = pulse_pars["running"]
+    spindex = pulse_pars["spindex"]
+    ra = pulse_pars["ra"]
+    dec = pulse_pars["dec"]
+    beam_x = pulse_pars["beam_x"]
+    beam_y = pulse_pars["beam_y"]
+    beam_no = pulse_pars["beam_no"]
+    sample_beam = pulse_pars["sample_beam"]
+    apply_calibration_factor = pulse_pars["apply_calibration_factor"]
+    apply_beam_model = pulse_pars["apply_beam_model"]
+    use_ra_dec = pulse_pars["use_ra_dec"]
+    use_manual_xy = pulse_pars["use_manual_xy"]
+
+    # If gaussian parameters are given, and not using the empirical model
+    using_empirical_model = spindex or running
+    if gaussian_central_freq and gaussian_fwhm and not using_empirical_model:
+        # Modulate the frequency spectrum by a gaussian profile
+        log.info("Generating spectral gaussian profile...")
+        gaussian_modulation = gaussian(
+            CHIME_nfreq,
+            gaussian_central_freq,
+            CHIME_freq_lo_MHz,
+            CHIME_freq_hi_MHz,
+            gaussian_fwhm,
+        )
+        spectral_model = spectral_model * gaussian_modulation
+    # Apply empirical model if using that model instead
+    elif using_empirical_model:
+        log.info(
+            "Generating a spectral profile using the empirical model with spectral running..."
+        )
+        empirical_modulation = empirical_spectral_model(
+            CHIME_nfreq, CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, spindex, running
+        )
+        spectral_model = spectral_model * empirical_modulation
+    else:
+        log.info(
+            "No gaussian component or empirical modulation specified, continuing..."
+        )
+
+    # Retrieve the sensitivities from the beam model and modulate the frequency
+    # spectrum once again. Note a decision is made here as to how exactly to
+    # obtain the beam model position: either using ra/dec, using manual x/y, or
+    # sampling within the beam width
+    
+    # Base condition: should the beam model be applied?
+    if apply_beam_model:
+        # Secondary conditions: will we be using ra/dec to apply the beam model,
+        # manual x/y, sampling the beam width, or defaulting to beam centre?
+        if use_ra_dec and not sample_beam:
+            log.info("Retrieving the sensitivity from the beam model using ra/dec...")
+            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+            beam_model = get_beam_sensitivities_skycoords(
+                ra, dec, t_injection, beam_no, freqs
+            )
+        elif not use_ra_dec and not sample_beam:
+            log.info("Retrieving the sensitivity from the beam model using manual x/y...")
+            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+            if not use_manual_xy:
+                beam_x, beam_y = get_beam_centre(beam_no)
+            beam_model = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
+        elif sample_beam:
+            log.info(
+                "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
+            )
+            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
+            beam_model = beam_sampler(beam_no, freqs)
+    else:
+        log.info(
+            "apply_beam_model = False, not applying beam model, continuing..."
+        )
+
+    # Apply calibration factor chosen
+    # Note there is an L1 prescaling which happens to real data coming
+    # into bonsai of 1e-4. This prescaling does not apply to msgpack data,
+    # as msgpack assembly happens beforehand. Injections are put into the
+    # pipeline after the prescaling is applied. This means that
+    # injected data is artificially a factor 1e4 higher than real data. Thus
+    # we must account for that in the fluence calibration
+    l1_prescaling = 1e-4
+    if apply_calibration_factor:
+        log.info("Applying static calibration factor...")
+
+        # Apply the factors which are applied to chime FRB baseband data
+        # due to beamforming and calibration. Kiyoshi Masui figured out all
+        # of these factors (though a factor of (# good frequencies)^2 is not
+        # applied here, as that number has been multiplied into the baseband data),
+        # and they can be found in his presentation from a CHIME/FRB general
+        # call on 2020-04-03 (just search the date on the CHIME google drive)
+        calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
+        log.info(
+            "Input BF s fluence: {}".format(
+                fluence * calibration_factor * l1_prescaling
+            )
+        )
+        spectral_model = spectral_model * calibration_factor * l1_prescaling
+    else:
+        log.info(
+            "Not applying any calibration, so injection will be in BF units, continuing..."
+        )
+
+    log.info("Creating spectral modulation list for simpulse...")
+    pulse_pars["spectral_model"] = spectral_model.tolist()
+    pulse_pars["beam_model"] = beam_model.tolist()
+
+    # Check that the spectral model sums to ~16384, which it should if the intrinsic
+    # spectrum conserves fluence
+    should_be_16384 = np.sum(spectral_model) / (calibration_factor * l1_prescaling)
+    log.info("Sum of the spectral modulation list: {}".format(should_be_16384))
+
+    # Use the radiometer equation to determine what the SNR for the given fluence
+    # and width should be
+    if not use_ra_dec:
+        ra, dec = get_beam_centre_skycoords(beam_no, t_injection) 
+    pulse_pars["snr_radiometer"] = fluence_to_snr_radiometer(
+        fluence,
+        pulse_width_ms,
+        ra,
+        dec
+    ) 
+
+    # Make a request to the set of simpulse containers running on the cluster
+    # as a part of the injections stack to inject a pulse
+    simpulse_url = "http://{}:{}/inject-pulse".format(
+        MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
+    )
+    resp = async_post(simpulse_url, json_dict=pulse_pars)
+    log.info("response status: {}".format(resp.status_code))
+    
+    if resp.status_code == 200:
+        log.info("Injection successful! Inserting to database...")
+        # Set frb-master dictionary
+        injection_dict = {
+            "timeout_sec": pulse_pars["timeout_sec"],
+            "injection_time": pulse_pars["injection_time"],
+            "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
+            "pulse_width_ms": pulse_pars["pulse_width_ms"],
+            "dm": pulse_pars["dm"],
+            "bandwidth": 0,
+            "beams": [pulse_pars["beam_no"]],
+            "fluence": pulse_pars["fluence"],
+            "ra": pulse_pars["ra"],
+            "dec": pulse_pars["dec"],
+            "injection_program": pulse_pars["injection_program"],
+            "injection_program_id": pulse_pars["injection_program_id"],
+            "extra_injection_parameters": {
+                "tau_1_ghz": pulse_pars["tau_1_ghz"],
+                "spectral_index": pulse_pars["spindex"],
+                "spectral_running": pulse_pars["running"],
+                "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
+                "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
+                "t_expected": pulse_pars["t_expected"],
+                "beam_x": pulse_pars["beam_x"],
+                "beam_y": pulse_pars["beam_y"],
+                "apply_fluence_pipeline_calibration": pulse_pars[
+                    "apply_fluence_pipeline_calibration"
+                ],
+                "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
+                "use_ra_dec": pulse_pars["use_ra_dec"],
+                "use_manual_xy": pulse_pars["use_manual_xy"],
+                "snr_radiometer": pulse_pars["snr_radiometer"],
+                "sample_beam": pulse_pars["sample_beam"],
+                "apply_beam_model": pulse_pars["apply_beam_model"]
+            },
+        }
+        # Remove the frb_master_url that's used for the simpulse container
+        frb_master_base_url = pulse_pars.pop("frb_master_base_url")
+        frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
+        log.info("frb_master_url: {}".format(frb_master_url))
+        resp = async_post(frb_master_url, json_dict=injection_dict)
+        uuid = resp.json()["uuid"]
+        log.info("Inserted injection into the database with uuid {}".format(uuid))
+        return json(uuid)
+    else:
+        log.info("Something went wrong...")
+        return json(False)
+
+
+@app.get("/start-fork/<beam_no:int>")
+async def start_fork(request, beam_no):
+    assert (
+        0 < beam_no < 256
+        or 1000 < beam_no < 1256
+        or 2000 < beam_no < 2256
+        or 3000 < beam_no < 3256
+    ), "ERROR: invalid beam_no!"
+    log.info("Starting fork for beam {}...".format(beam_no))
+    master.API.reauthorize()
+    beam_info = master.parameters.get_beam_info(beam_no)
+    rpc_server = beam_info["rpc_server"]  # Sender node
+    ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
+    port = 3131
+    log.debug(
+        "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
+            rpc_server, ip_addr, port
+        )
+    )
+    servers = {"start-fork-injections": rpc_server}
+    client = RpcClient(servers=servers)
+    resp = client.start_fork(10000, ip_addr, port)
+    log.debug("RpcClient response: {}".format(resp))
+    log.info("Started fork for beam {}!")
+    return json(True)
+
+
+@app.get("/stop-fork/<beam_no:int>")
+async def stop_fork(request, beam_no):
+    assert (
+        0 < beam_no < 256
+        or 1000 < beam_no < 1256
+        or 2000 < beam_no < 2256
+        or 3000 < beam_no < 3256
+    ), "ERROR: invalid beam_no!"
+    log.info("Stopping fork for beam {}...".format(beam_no))
+    master.API.reauthorize()
+    beam_info = master.parameters.get_beam_info(beam_no)
+    rpc_server = beam_info["rpc_server"]  # Sender node
+    ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
+    port = 3131
+    log.debug(
+        "Sending request to rpc server {} (sender) ip address {} (receiver) on port {} (receiver)".format(
+            rpc_server, ip_addr, port
+        )
+    )
+    servers = {"stop-fork-injections": rpc_server}
+    client = RpcClient(servers=servers)
+    resp = client.stop_fork(10000, ip_addr, port)
+    log.debug("RpcClient response: {}".format(resp))
+    log.info("Stopped fork for beam {}!")
+    return json(True)
+
+
+@app.get("/received_beams")
+async def received_beams(request):
+    ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
+    port = 3131
+    servers = {"receiver_node": "tcp://10.8.210.16:5555"} # cfan6
+    client = RpcClient(servers=servers)
+    resp = client.get_statistics()[0]
+    log.debug("RpcClient response: {}".format(resp))
+
+    # first two entries are for the cpu process stats
+    # index 2 onwards refers to the beams.
+    received_beams = [x[b'beam_id'] for x in resp[2:]]
+
+    return json(received_beams)
+
+
+@app.route("/test-get-variances", methods=["POST"], strict_slashes=True)
+@doc.consumes(models.FRBInjections, location="body")
+async def get_variances(request):
+    log.info("Testing getting variances...")
+    test = get_bonsai_variances(8, master)
+    return json(test)
+
+
+# Check the configuration of the application
+@app.get("/get-config", strict_slashes=True)
+async def get_config(request):
+    return json(MIMIC_CONFIG)
+
+
+# Run the application on the specified host:port URL
+if __name__ == "__main__":
+    mimic_host = "{}".format(MIMIC_CONFIG["mimic_host"])
+    mimic_port = int(MIMIC_CONFIG["mimic_port"])
+    app.run(host=mimic_host, port=mimic_port, debug=True)
