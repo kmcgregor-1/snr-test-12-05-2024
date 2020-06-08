@@ -297,13 +297,17 @@ async def generate_pulse(request):
     # Use the radiometer equation to determine what the SNR for the given fluence
     # and width should be
     if not use_ra_dec:
-        ra, dec = get_beam_centre_skycoords(beam_no, t_injection) 
+        ra, dec = get_beam_centre_skycoords(beam_no, t_injection)
+
+    # Note the radiometer equation here uses a rough estimate for the gain,
+    # scales the sky temperature to 600 MHz, and is scaled by the mean of
+    # the beam model sensitivities
     pulse_pars["snr_radiometer"] = fluence_to_snr_radiometer(
         fluence,
         pulse_width_ms,
         ra,
         dec
-    ) 
+    ) * np.mean(beam_model)
 
     # Make a request to the set of simpulse containers running on the cluster
     # as a part of the injections stack to inject a pulse

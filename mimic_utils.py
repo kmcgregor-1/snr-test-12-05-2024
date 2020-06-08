@@ -398,10 +398,15 @@ def fluence_to_snr_radiometer(fluence, width, ra, dec):
     """
     t_rec = 50. # K
     t_sky = get_sky_temp(ra, dec)
-    g = 1.
+    # Haslam map is at 408 MHz: scale using an index of -2.55
+    # to 600 MHz
+    t_sky *= (600./408.)**(-2.55)
+    # The below gain estimate comes from the first 13 paper, and was used to
+    # roughly estimate an FRB rate
+    g = 1.16 # K / Jy
     n_p = 2. # Number of polarisations
-    bw = 400. # Bandwidth in MHz
-    
+    bw = 400e6 # Bandwidth in Hz
+
     # Radiometer equation, see e.g. Handbook of Pulsar Astronomy by Lorimer & Kramer
     snr = fluence * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
     return snr
