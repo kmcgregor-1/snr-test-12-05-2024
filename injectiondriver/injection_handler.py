@@ -1,0 +1,100 @@
+import requests
+import threading
+import copy
+import numpy as np
+import logging
+
+from time import sleep
+from datetime import datetime as dt, timedelta as td
+from pytz import UTC
+
+from definitions import DEFAULT_INJ_DICT, INJ_DATE_FORMAT, FRB_DTYPE
+
+class InjectionHandler(object):
+    """
+    Works on injecting a list of FRBs into a given beam.
+    Allows for getting status updates.
+    """
+    def __init__(beam_no,
+                 frbs,
+                 injection_program_name,
+                 mimic_url,
+                 injection_endpoint,
+                 injection_wait_time,
+                 injection_future_time):
+
+        self.beam_no = beam_no
+        self.frbs = frbs
+        self.injection_program_name = injection_program_name
+        self.url = mimic_url
+        self.endpoint = injection_endpoint
+        self.injection_wait_time = injection_wait_time
+        self.injection_future_time = injection_future_time
+        self.logger = logging.getLogger(name='InjectionHandler_{:04d}'.format(self.beam_no))
+        self.current_idx = 0
+
+        self.run = True
+        self.run_thread = threading.Thread(self.perform_injections)
+        self.run_thread.start()
+
+    def perform_injections(self):
+        """
+        Performs a loop of injections
+        """
+
+        while self.run and (self.current_idx < len(self.frbs)):
+            if not self.frbs[self.current_idx]['injected']:
+                logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
+                self.inject_frb()
+                sleep(delay_from_dm(self.frbs[self.current_idx])
+                      + self.injection_wait_time)
+            self.current_idx += 1
+
+        self.run = False # if it comes out of the loop after finishing the list
+        return
+
+    def inject_frb(self):
+        """
+        Makes the injection dictionary and injects the current frb
+        """
+
+        current_frb = self.frbs[self.current_idx] 
+        injection_payload = copy.copy(DEFAULT_INJ_DICT)
+        injection_payload["injection_program"] = self.injection_program_name
+        injection_payload["beam_no"] = self.beam_no
+        injection_payload["injection_program_id"] = current_frb['injection_program_id']
+        injection_payload["beam_x"] = current_frb['beam_x']
+        injection_payload["beam_y"] = current_frb['beam_y']
+        injection_payload["dm"] = current_frb['dm']
+        injection_payload["tau_1_ghz"] = current_frb['tau_1_ghz']
+        injection_payload["pulse_width_ms"] = current_frb['pulse_width_ms']
+        injection_payload["fluence"] = current_frb['fluence']
+        injection_payload["spindex"] = current_frb['spindex']
+        injection_payload["running"] = current_frb['running']
+        current_time = UTC.localize(dt.datetime.utcnow())
+        injection_time = current_time + td(seconds = self.injection_future_time)
+        injection_payload["injection_time"] = injection_time.strftime(INJ_DATE_FORMAT)
+        #"gaussian_central_freq": 0.0,
+        #"gaussian_fwhm": 0.0,
+
+        r = requests.post(self.url+self.endpoint, data = injection_payload, timeout=5)
+        if r.status_code == 200:
+            self.logger.info('Injected event {}'.format(self.current_idx))
+            self.frbs[self.current_idx]['injected'] = True
+        else:
+            self.logger.warning('Could not successfully inject. This is the HTTP response I got {}'.format(r.status_code))
+
+        return r.json['uuid']
+            
+    def stop_injections(self):
+        self.logger.info('Stopping the thread!')
+        self.run = False
+        self.run_thread.join()
+
+    def get_injection_status(self):
+
+        status_dict = {'n_total':len(self.frbs),
+                       'n_injected':np.count_nonzero(self.frbs['injected']),
+                       'current_index':self.current_index}
+
+        return status_dict
