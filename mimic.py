@@ -110,7 +110,7 @@ async def async_post(url, json_dict=None):
     resp : response object
         The API response from the request
     """
-    response = await requests.post(url, json=json_dict)
+    response = requests.post(url, json=json_dict)
     return response
 
 
@@ -314,7 +314,7 @@ async def generate_pulse(request):
     simpulse_url = "http://{}:{}/inject-pulse".format(
         MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
     )
-    resp = async_post(simpulse_url, json_dict=pulse_pars)
+    resp = await async_post(simpulse_url, json_dict=pulse_pars)
     log.info("response status: {}".format(resp.status_code))
     
     if resp.status_code == 200:
@@ -357,7 +357,7 @@ async def generate_pulse(request):
         frb_master_base_url = pulse_pars.pop("frb_master_base_url")
         frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
         log.info("frb_master_url: {}".format(frb_master_url))
-        resp = async_post(frb_master_url, json_dict=injection_dict)
+        resp = await async_post(frb_master_url, json_dict=injection_dict)
         uuid = resp.json()["uuid"]
         log.info("Inserted injection into the database with uuid {}".format(uuid))
         return json(uuid)
@@ -389,7 +389,7 @@ async def start_fork(request, beam_no):
     client = RpcClient(servers=servers)
     resp = client.start_fork(10000, ip_addr, port)
     log.debug("RpcClient response: {}".format(resp))
-    log.info("Started fork for beam {}!")
+    log.info("Started fork for beam {}!".format(beam_no))
     return json(True)
 
 
