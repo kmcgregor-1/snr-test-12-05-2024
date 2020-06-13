@@ -181,7 +181,7 @@ async def generate_pulse(request):
     spectral_model = np.ones(CHIME_nfreq)
     beam_model = np.ones(CHIME_nfreq)
     pulse_width_ms = pulse_pars["pulse_width_ms"]
-    fluence = pulse_pars["fluence"]
+    fluence_jy_ms = pulse_pars["fluence_jy_ms"]
     gaussian_central_freq = pulse_pars["gaussian_central_freq"]
     gaussian_fwhm = pulse_pars["gaussian_fwhm"]
     running = pulse_pars["running"]
@@ -196,10 +196,11 @@ async def generate_pulse(request):
     apply_beam_model = pulse_pars["apply_beam_model"]
     use_ra_dec = pulse_pars["use_ra_dec"]
     use_manual_xy = pulse_pars["use_manual_xy"]
+    use_empirical_spectral_model = pulse_pars["use_empirical_spectral_model"]
+    use_gaussian_spectral_model = pulse_pars["use_gaussian_spectral_model"]
 
     # If gaussian parameters are given, and not using the empirical model
-    using_empirical_model = spindex or running
-    if gaussian_central_freq and gaussian_fwhm and not using_empirical_model:
+    if use_gaussian_spectral_model and not use_empirical_spectral_model:
         # Modulate the frequency spectrum by a gaussian profile
         log.info("Generating spectral gaussian profile...")
         gaussian_modulation = gaussian(
@@ -211,7 +212,7 @@ async def generate_pulse(request):
         )
         spectral_model = spectral_model * gaussian_modulation
     # Apply empirical model if using that model instead
-    elif using_empirical_model:
+    elif use_empirical_spectral_model:
         log.info(
             "Generating a spectral profile using the empirical model with spectral running..."
         )
@@ -273,10 +274,10 @@ async def generate_pulse(request):
         # applied here, as that number has been multiplied into the baseband data),
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
-        calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
+        calibration_factor = (1024. ** 2.) * 2. * 128. * (1. / 32.) * (1. / 0.806745) * (1. / 400.)  # BF/Jy
         log.info(
-            "Input BF s fluence: {}".format(
-                fluence * calibration_factor * l1_prescaling
+            "Input BF ms fluence: {}".format(
+                fluence_jy_ms * calibration_factor * l1_prescaling
             )
         )
         spectral_model = spectral_model * calibration_factor * l1_prescaling
@@ -290,9 +291,10 @@ async def generate_pulse(request):
     pulse_pars["beam_model"] = beam_model.tolist()
 
     # Check that the spectral model sums to ~16384, which it should if the intrinsic
-    # spectrum conserves fluence
+    # spectrum conserves fluence. Also check mean beam model sensitivity.
     should_be_16384 = np.sum(spectral_model) / (calibration_factor * l1_prescaling)
-    log.info("Sum of the spectral modulation list: {}".format(should_be_16384))
+    log.info("Sum of the spectral modulation list divided by calibration factors (should be 16384): {}".format(should_be_16384))
+    log.info("Band averaged beam model sensitivity: {}".format(np.mean(beam_model)))
 
     # Use the radiometer equation to determine what the SNR for the given fluence
     # and width should be
@@ -302,12 +304,16 @@ async def generate_pulse(request):
     # Note the radiometer equation here uses a rough estimate for the gain,
     # scales the sky temperature to 600 MHz, and is scaled by the mean of
     # the beam model sensitivities
+    band_averaged_sensitivity = np.mean(beam_model)
     pulse_pars["snr_radiometer"] = fluence_to_snr_radiometer(
-        fluence,
+        fluence_jy_ms,
         pulse_width_ms,
         ra,
         dec
-    ) * np.mean(beam_model)
+    ) * band_averaged_sensitivity
+
+    # Keep a helpful extra parameter of band averaged beam model sensitivity
+    pulse_pars["band_averaged_sensitivity"] = band_averaged_sensitivity
 
     # Make a request to the set of simpulse containers running on the cluster
     # as a part of the injections stack to inject a pulse
@@ -328,13 +334,13 @@ async def generate_pulse(request):
             "dm": pulse_pars["dm"],
             "bandwidth": 0,
             "beams": [pulse_pars["beam_no"]],
-            "fluence": pulse_pars["fluence"],
+            "fluence_jy_ms": pulse_pars["fluence_jy_ms"],
             "ra": pulse_pars["ra"],
             "dec": pulse_pars["dec"],
             "injection_program": pulse_pars["injection_program"],
             "injection_program_id": pulse_pars["injection_program_id"],
             "extra_injection_parameters": {
-                "tau_1_ghz": pulse_pars["tau_1_ghz"],
+                "tau_1_ghz_ms": pulse_pars["tau_1_ghz_ms"],
                 "spectral_index": pulse_pars["spindex"],
                 "spectral_running": pulse_pars["running"],
                 "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
@@ -348,9 +354,12 @@ async def generate_pulse(request):
                 "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
                 "use_ra_dec": pulse_pars["use_ra_dec"],
                 "use_manual_xy": pulse_pars["use_manual_xy"],
-                "snr_radiometer": pulse_pars["snr_radiometer"],
                 "sample_beam": pulse_pars["sample_beam"],
-                "apply_beam_model": pulse_pars["apply_beam_model"]
+                "apply_beam_model": pulse_pars["apply_beam_model"],
+                "use_empirical_spectral_model": pulse_pars["use_empirical_spectral_model"],
+                "use_gaussian_spectral_model": pulse_pars["use_gaussian_spectral_model"],
+                "snr_radiometer": pulse_pars["snr_radiometer"],
+                "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
             },
         }
         # Remove the frb_master_url that's used for the simpulse container
@@ -416,7 +425,7 @@ async def stop_fork(request, beam_no):
     client = RpcClient(servers=servers)
     resp = client.stop_fork(10000, ip_addr, port)
     log.debug("RpcClient response: {}".format(resp))
-    log.info("Stopped fork for beam {}!")
+    log.info("Stopped fork for beam {}!".format(beam_no))
     return json(True)
 
 
