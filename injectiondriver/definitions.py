@@ -38,5 +38,5 @@ FRB_DTYPE = [('beam_no', np.int),
              ('fluence', np.float),
              ('spindex', np.float),
              ('running', np.float),
-             ('to_inject', bool)
+             ('to_inject', bool),
              ('injected', bool)]

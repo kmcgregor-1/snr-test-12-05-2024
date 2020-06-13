@@ -43,7 +43,7 @@ class InjectionHandler(object):
         """
 
         while self.run and (self.current_idx < len(self.frbs)):
-            if not self.frbs[self.current_idx]['injected']:
+            if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
                 logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
                 self.inject_frb()
                 sleep(delay_from_dm(self.frbs[self.current_idx])
@@ -62,7 +62,7 @@ class InjectionHandler(object):
         injection_payload = copy.copy(DEFAULT_INJ_DICT)
         injection_payload["injection_program"] = self.injection_program_name
         injection_payload["beam_no"] = self.beam_no
-        injection_payload["injection_program_id"] = current_frb['injection_program_id']
+        injection_payload["injection_program_id"] = self.current_idx
         injection_payload["beam_x"] = current_frb['beam_x']
         injection_payload["beam_y"] = current_frb['beam_y']
         injection_payload["dm"] = current_frb['dm']

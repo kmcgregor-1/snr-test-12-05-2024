@@ -23,9 +23,12 @@ class InjectionDriver(object):
                  beam_start_wait_time, beam_stop_wait_time,
                  injection_wait_time, injection_future_time):
 
+        self.logger = logging.getLogger()
+
         self.filename = filename
         self.fh = h5py.File(self.filename, 'r+')
-        
+        self.logger.info("Opened file {}".format(self.filename))
+
         self.num_beams = num_beams
         self.num_active_injection_beams = 0
 
@@ -35,19 +38,19 @@ class InjectionDriver(object):
         # setup an empty list for InjectionHandlers
         self.injection_handlers = []
 
-        self.reset_beams() # clear all beam duplication
+        #self.reset_beams() # clear all beam duplication
 
-        self.update_injection_status_from_injectiondb()
+        #self.update_injection_status_from_injectiondb()
         
         self.injection_beam_order = []
         self.make_random_beam_order()
         
-        self.run = True
-        self.run_thread = threading.Thread(self.run_loop)
-        self.run_thread.start()
+        #self.run = True
+        #self.run_thread = threading.Thread(self.run_loop)
+        #self.run_thread.start()
 
-        self.update_thread = threading.Thread(self.update_loop)
-        self.update_thread.start()
+        #self.update_thread = threading.Thread(self.update_loop)
+        #self.update_thread.start()
 
     def run_loop(self):
 
@@ -56,51 +59,53 @@ class InjectionDriver(object):
             # update old beam nos
             old_beam_nos = [ih.beam_no for ih in self.injection_handlers if not ih.run]
             self.num_active_injection_beams = len(old_beam_nos)
-            
-            if self.num_active_injection_beams == 0 and not self.injection_beam_order:
+
+            if self.num_active_injection_beams > 0:
+                # injections are still happening in at least one of the beams
+                # wait.
+                sleep(10) # wait for 5 seconds
+
+            elif self.injection_beam_order == []: 
                 # nothing to do. Exit now
                 self.injection_handlers=[]
                 self.run = False
                 return
             
-            if self.num_active_injection_beams < self.num_beams and\
-               self.injection_beam_order:
-                
-                # clean up the old injection handlers
-                for i, ih in enumerate(self.injection_handlers):
-                    if ih.beam_no in old_beam_nos:
-                        self.injection_handlers.pop(i)
+            else:
+                # shift to new beams and start injecting.
 
-                # stop old beams
-                for old_beam_no in old_beam_nos:
-                    self.stop_beam(old_beam_no)
+                # clean up the old injection handlers
+                self.injection_handlers = []
+
                     
                 sleep(self.beam_stop_wait_time)
 
                 # get new beams limited by num_beams and remaining beams
-                num_new_beams = self.num_beams - self.num_active_injection_beams
-                num_new_beams = min(num_new_beams, len(self.injection_beam_order))
+                num_new_beams = min(self.num_beams, len(self.injection_beam_order))
                 
                 new_beam_nos = self.injection_beam_order[0:num_new_beams]
+                
+                # TODO. Add check to make sure that these are consecutive.
 
                 for new_beam_no in new_beam_nos:
                     self.start_beam(new_beam_no)
 
-                sleep(self.beam_start_wait_time)
+                sleep(10) # wait for 10 seconds to ensure that the reciever node crashes :)
+                # stop old beams
+                for old_beam_no in old_beam_nos:
+                    self.stop_beam(old_beam_no)
+
+                sleep(self.beam_start_wait_time) # wait for a long time to 
 
                 for new_beam_no in new_beam_nos:
                     self.add_new_injection_handler(new_beam_no)
                     self.injection_beam_order.remove(new_beam_no) # remove that beam_no from the list
-        
-            sleep(10) # wait for 5 seconds
 
     def update_loop(self):
         return 0
-
     
     def update_active_injection_beams(self):
         self.num_active_injection_beams = len([1 for ih in self.injection_handlers if ih.run])
-
         
     def reset_beams(self):
         """
@@ -112,11 +117,11 @@ class InjectionDriver(object):
         all_beams.extend(list(range(3000,3256)))
 
         for beam in all_beams:
-            self.stop_beam(beam)
+            status_code = self.stop_beam(beam)
+            assert status_code == 200
         
         return 0
 
-    
     def start_beam(self, beam_no):
         """
         Start beam duplication for beam_no
@@ -125,14 +130,13 @@ class InjectionDriver(object):
         return r.status_code
 
 
-    def stop_beam(self, beam_no)
+    def stop_beam(self, beam_no):
         """
         Stop beam duplication for beam_no
         """
         # http://localhost:8221/start-fork/1064
         r = requests.post(self.mimic_url+'/stop-fork/{:d}'.format(beam_no))
         return r.status_code
-
     
     def update_injection_status_from_injectiondb(self):
         """
@@ -153,27 +157,71 @@ class InjectionDriver(object):
 
         self.fh.flush()
 
-    def update_frb_injection_in_file(beam_no, injection_id):
+    def update_frb_injection_in_file(self, beam_no, idx):
         try:
-            self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)][injection_id]['injected']=True
+            self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)][idx]['injected']=True
         except IndexError as e:
             self.logger.warning('Injection ID {} not found in beam {}. Cannot update injection flag'.format(injection_id, beam_no))
 
+    def add_new_injection_handler(self, beam_no):
+        frbs = self.read_frbs_for_beam(beam_no)
+        self.ih.append(\
+            InjectionHandler(\
+                beam_no, frbs,
+                self.filename,
+                self.mimic_url,
+                self.injection_endpoint, 
+                self.injection_wait_time,
+                self.injection_future_time)
+                )
 
-    def read_frbs_for_beam(beam_no):
+    def read_frbs_for_beam(self, beam_no):
         return self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)]
-
 
     def make_random_beam_order(self):
         """
-        Makes a list of randomized beam order for injection
+        Makes a list of randomized beam order for injection.
+        We group beams in sets of 4 that are sent to the same node.
+        That means that there are 256 beam sets in total.
+        
+        The beam switching can occur on any one of the 4 beams.
+        E.g. if beam 1058 is requested to fork, 1056, 1057, 1058, 1059 are
+        all streamed to the receiver node.
+
+        The incoherent beams 0000, 1000, 2000, 3000 go to another node,
+        so we don't use the first beam of the set to switch. We will use the
+        second beam of the sets to  maintain consistency.
+
+        We also need to ensure that the beams on two networks of the same node are not consecutive.
+        That will cause crashes of the sending node. We'll do this by using all the eno1 beams first
+        and the eno2 beams next.
         """
         
+        # Choose a random node order
+        eno1_beams = np.concatenate(
+            [np.arange(0,256,8),
+             1000+np.arange(0,256,8),
+             2000+np.arange(0,256,8),
+             3000+np.arange(0,256,8)])
+        np.random.shuffle(eno1_beams)
+
+        eno2_beams = np.concatenate(
+            [np.arange(0,256,8),
+             1000+np.arange(0,256,8),
+             2000+np.arange(0,256,8),
+             3000+np.arange(0,256,8)]) + 4 # add 4 get into eno2 beams.
+        np.random.shuffle(eno2_beams)
+
+        # make sure that the last beam of eno1 is not on the same node as the 
+        # first beam of eno2.
+        while(eno2_beams[0] - eno1_beams[-1] <= 4):
+            np.random.shuffle(eno2_beams)
         
-        
-        
-        
-        return 
+        full_list = list(np.concatenate([eno1_beams, eno2_beams]))
+        self.injection_beam_order = []
+        for beam_no in full_list:
+            self.injection_beam_order.extend([beam_no, beam_no+1, beam_no+2, beam_no+3])
+        self.logger.info("Made new beam order")
     
     def receiver_status(self):
         """
