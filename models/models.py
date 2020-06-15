@@ -32,7 +32,7 @@ class FRBInjections:
         "The scattering time at 1GHz in ms of the pulse to be generated", required=True
     )
     pulse_width_ms = doc.Float(
-        "The width of the pulse to be generated, in ms", required=True
+        "The Gaussian FWHM width of the pulse to be generated, in ms", required=True
     )
     fluence_jy_ms = doc.Float(
         "The fluence of the pulse to be generated in BF * ms if not applying a calibration, and Jy * ms if applying a calibration",
