@@ -8,20 +8,22 @@ from time import sleep
 from datetime import datetime as dt, timedelta as td
 from pytz import UTC
 
-from definitions import DEFAULT_INJ_DICT, INJ_DATE_FORMAT, FRB_DTYPE
+from definitions import DEFAULT_INJ_DICT, INJ_DATE_FORMAT, FRB_DTYPE, delay_from_dm
 
 class InjectionHandler(object):
     """
     Works on injecting a list of FRBs into a given beam.
     Allows for getting status updates.
     """
-    def __init__(beam_no,
+    def __init__(self,
+                 beam_no,
                  frbs,
                  injection_program_name,
                  mimic_url,
                  injection_endpoint,
                  injection_wait_time,
-                 injection_future_time):
+                 injection_future_time,
+                 dry_run=False):
 
         self.beam_no = beam_no
         self.frbs = frbs
@@ -30,11 +32,14 @@ class InjectionHandler(object):
         self.endpoint = injection_endpoint
         self.injection_wait_time = injection_wait_time
         self.injection_future_time = injection_future_time
+        self.dry_run = dry_run
+
         self.logger = logging.getLogger(name='InjectionHandler_{:04d}'.format(self.beam_no))
         self.current_idx = 0
 
         self.run = True
-        self.run_thread = threading.Thread(self.perform_injections)
+        self.pause = False
+        self.run_thread = threading.Thread(target=self.perform_injections)
         self.run_thread.start()
 
     def perform_injections(self):
@@ -42,14 +47,20 @@ class InjectionHandler(object):
         Performs a loop of injections
         """
 
-        while self.run and (self.current_idx < len(self.frbs)):
+        while self.run  and (self.current_idx < len(self.frbs)):
+
+            while self.pause:
+                self.logger.info("Paused")
+                sleep(10)
+
             if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
-                logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
+                self.logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
                 self.inject_frb()
-                sleep(delay_from_dm(self.frbs[self.current_idx])
+                sleep(delay_from_dm(self.frbs[self.current_idx]['dm'])
                       + self.injection_wait_time)
             self.current_idx += 1
 
+        self.logger.info("Finished injecting")
         self.run = False # if it comes out of the loop after finishing the list
         return
 
@@ -71,20 +82,23 @@ class InjectionHandler(object):
         injection_payload["fluence"] = current_frb['fluence']
         injection_payload["spindex"] = current_frb['spindex']
         injection_payload["running"] = current_frb['running']
-        current_time = UTC.localize(dt.datetime.utcnow())
+        current_time = UTC.localize(dt.utcnow())
         injection_time = current_time + td(seconds = self.injection_future_time)
         injection_payload["injection_time"] = injection_time.strftime(INJ_DATE_FORMAT)
         #"gaussian_central_freq": 0.0,
         #"gaussian_fwhm": 0.0,
 
-        r = requests.post(self.url+self.endpoint, data = injection_payload, timeout=5)
-        if r.status_code == 200:
-            self.logger.info('Injected event {}'.format(self.current_idx))
-            self.frbs[self.current_idx]['injected'] = True
-        else:
-            self.logger.warning('Could not successfully inject. This is the HTTP response I got {}'.format(r.status_code))
+        if not self.dry_run:
+            r = requests.post(self.url+self.endpoint, data = injection_payload, timeout=5)
+            if r.status_code == 200:
+                self.logger.info('Injected event {}'.format(self.current_idx))
+                self.frbs[self.current_idx]['injected'] = True
+            else:
+                self.logger.warning('Could not successfully inject. This is the HTTP response I got {}'.format(r.status_code))
 
-        return r.json['uuid']
+            return r.json['uuid']
+        else:
+            self.logger.info('DRY_RUN: Injected event {}'.format(self.current_idx))
             
     def stop_injections(self):
         self.logger.info('Stopping the thread!')

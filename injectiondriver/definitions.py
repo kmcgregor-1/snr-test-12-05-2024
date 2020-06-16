@@ -40,3 +40,9 @@ FRB_DTYPE = [('beam_no', np.int),
              ('running', np.float),
              ('to_inject', bool),
              ('injected', bool)]
+
+def delay_from_dm(dm):
+    """
+    Returns the delayover the CHIME band in seconds.
+    """
+    return 20*dm/1000.
