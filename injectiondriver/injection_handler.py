@@ -38,7 +38,7 @@ class InjectionHandler(object):
         self.current_idx = 0
 
         self.run = True
-        self.pause = False
+        self.pause_lock = threading.Lock()
         self.run_thread = threading.Thread(target=self.perform_injections)
         self.run_thread.start()
 
@@ -49,17 +49,14 @@ class InjectionHandler(object):
 
         while self.run  and (self.current_idx < len(self.frbs)):
 
-            while self.pause:
-                self.logger.info("Paused")
-                sleep(10)
-
-            if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
-                self.logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
-                self.inject_frb()
-                sleep(delay_from_dm(self.frbs[self.current_idx]['dm'])
-                      + self.injection_wait_time)
-            self.current_idx += 1
-
+            with self.pause_lock:
+                if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
+                    self.logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
+                    self.inject_frb()
+                    sleep(delay_from_dm(self.frbs[self.current_idx]['dm'])
+                          + self.injection_wait_time)
+                self.current_idx += 1
+            
         self.logger.info("Finished injecting")
         self.run = False # if it comes out of the loop after finishing the list
         return
@@ -99,11 +96,22 @@ class InjectionHandler(object):
             return r.json['uuid']
         else:
             self.logger.info('DRY_RUN: Injected event {}'.format(self.current_idx))
-            
-    def stop_injections(self):
+
+    def pause_injections(self):
+        self.logger.info('Pausing injections')
+        self.pause_lock.acquire(blocking=True)
+        self.logger.info('Paused injections')
+        
+    def resume_injections(self):
+        self.pause_lock.release()
+        self.logger.info('Resumed injections')
+
+    def stop_injections(self,blocking):
         self.logger.info('Stopping the thread!')
         self.run = False
-        self.run_thread.join()
+        if blocking:
+            self.run_thread.join()
+            self.logger.info('Stopped thread')
 
     def get_injection_status(self):
 
@@ -112,3 +120,27 @@ class InjectionHandler(object):
                        'current_index':self.current_index}
 
         return status_dict
+
+if __name__=='__main__':
+
+    import h5py
+
+    logging.basicConfig(filename='injection_handler_test_{}.log'.format(dt.utcnow()),
+                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+                    level=logging.DEBUG)
+
+    with h5py.File('fake_injection_schedule.h5') as fh:
+        frbs = fh['injection_frbs_by_beam']['1024']
+
+        logging.info("Starting handler")
+        handler = InjectionHandler(1024, frbs, 'test123', 'mimic', 'endpoint', 2, 20, True)
+        sleep(30)
+        logging.info('Pausing handler')
+        handler.pause_injections()
+        sleep(30)
+        logging.info('Unpausing handler')
+        handler.unpause_injections()
+        sleep(20)
+        logging.info("Stopping handler")
+        handler.stop_injections()
+        logging.info("Handler stopped")

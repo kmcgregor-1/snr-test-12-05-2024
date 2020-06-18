@@ -59,78 +59,68 @@ class InjectionDriver(object):
         self.run_thread.start()
         self.update_thread.start()
 
+    def pause(self):
+        for ih in self.injection_handlers:
+            ih.pause_injections()
+        self.logger.info('Paused Injections')
+
+    def resume(self):
+        for ih in self.injection_handlers:
+            ih.resume_injections()
+        self.logger.info('Resumed Injections')
+
     def stop(self):
         self.logger.info('Stopping run thread and update thread')
         self.run=False
+        for ih in self.injection_handlers:
+            ih.stop_injections(blocking=False)
+
         self.run_thread.join()
         self.update_thread.join()
         self.logger.info('Stopped everything')
 
     def run_loop(self):
+    
+        while self.injection_beam_order and self.run:
+            # starts with an empty injection handler list
+            # no beams are operating.
 
-        while self.run:
+            current_beam_nos = [ih.beam_no for ih in self.injection_handlers]
 
-            # update old beam nos
-            old_beam_nos = [ih.beam_no for ih in self.injection_handlers if not ih.run]
-            self.num_active_injection_beams = len(old_beam_nos)
-
-            if self.num_active_injection_beams > 0:
-                # injections are still happening in at least one of the beams
-                # wait.
-                sleep(10) # wait for 5 seconds
-
-            elif self.injection_beam_order == []: 
-                # nothing to do. Exit now
-                self.injection_handlers=[]
-                self.run = False
-                return
+            self.logger.debug("Current beams = {}".format(current_beam_nos))
+            self.logger.debug("Starting injections into new beams")
             
-            else:
-                # shift to new beams and start injecting.
-
-                # clean up the old injection handlers
-                self.logger.info("Stopping old handlers")
-                self.stop_injection_handlers()
-                self.injection_handlers=[]
-
-                sleep(self.beam_stop_wait_time)
-
-                # get new beams limited by num_beams and remaining beams
-                num_new_beams = min(self.num_beams, len(self.injection_beam_order))
+            num_new_beams = min(self.num_beams, len(self.injection_beam_order))
                 
-                new_beam_nos = self.injection_beam_order[0:num_new_beams]
-                self.logger.info("Chose new beams {}".format(new_beam_nos))
+            new_beam_nos = self.injection_beam_order[0:num_new_beams]
+            self.logger.info("Chose new beams {}".format(new_beam_nos))
                 # TODO. Add check to make sure that these are consecutive.
 
-                for new_beam_no in new_beam_nos:
-                    self.start_beam(new_beam_no)
+            for new_beam_no in new_beam_nos:
+                self.start_beam(new_beam_no)
 
-                self.logger.debug("Waiting 10 seconds to stop beams")
-                sleep(10) # wait for 10 seconds to ensure that the reciever node crashes :)
-                # stop old beams
-                self.logger.debug("Stopping old beams")
-                for old_beam_no in old_beam_nos:
-                    self.stop_beam(old_beam_no)
+            self.logger.debug("Waiting 10 seconds to stop beams")
+            sleep(10) # wait for 10 seconds to ensure that the reciever node crashes :)
 
-                self.logger.debug("Waiting for new beam variances to get to correct level")
-                sleep(self.beam_start_wait_time) # wait for a long time to 
+            # stop old beams
+            self.logger.debug("Stopping old beams")
+            for beam_no in current_beam_nos:
+                self.stop_beam(beam_no)
 
-                for new_beam_no in new_beam_nos:
-                    self.logger.info("Adding a new injection handler for beam no {:04d}".format(new_beam_no))
-                    self.add_new_injection_handler(new_beam_no)
-                    self.injection_beam_order.remove(new_beam_no) # remove that beam_no from the list
+            self.logger.debug("Waiting for new beam variances to get to correct level")
+            sleep(self.beam_start_wait_time) # wait for a long time to 
 
-        else:
-            #stop all beams.
-            self.logger.info("Stop requested")
-            for ih in self.injection_handlers:
-                self.stop_beam(ih.beam_no)
-                ih.run=False
-            
-            for ih in self.injection_handlers:
-                ih.run_thread.join()
+            for new_beam_no in new_beam_nos:
+                self.logger.info("Adding a new injection handler for beam no {:04d}".format(new_beam_no))
+                self.add_new_injection_handler(new_beam_no)
+                self.injection_beam_order.remove(new_beam_no) # remove that beam_no from the list
 
-            return
+            self.logger.debug("Waiting for all injection handlers to finish injecting")
+            self.wait_for_all_injection_handlers()
+
+        # finished with these injection handlers.
+        self.logger.info("Run loop is complete. Exiting")
+        return
 
     def update_loop(self):
         return 0
@@ -213,6 +203,10 @@ class InjectionDriver(object):
                 )
         self.logger.info("Added injection handler for beam {:04d}".format(beam_no))
 
+    def wait_for_all_injection_handlers(self):
+        for ih in self.injection_handlers:
+            ih.run_thread.join()
+
     def read_frbs_for_beam(self, beam_no):
         self.logger.debug("Read FRBs for beam {:04d}".format(beam_no))
         return self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)]
@@ -286,5 +280,9 @@ if __name__=='__main__':
                            True)
 
     injd.start()
+    sleep(90)
+    injd.pause()
+    sleep(30)
+    injd.resume()
     sleep(60)
     injd.stop()
