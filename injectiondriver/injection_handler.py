@@ -1,4 +1,5 @@
 import requests
+import json
 import threading
 import copy
 import numpy as np
@@ -38,7 +39,7 @@ class InjectionHandler(object):
         self.current_idx = 0
 
         self.run = True
-        self.pause_lock = threading.Lock()
+        self.pause_lock = threading.RLock()
         self.run_thread = threading.Thread(target=self.perform_injections)
         self.run_thread.start()
 
@@ -69,16 +70,16 @@ class InjectionHandler(object):
         current_frb = self.frbs[self.current_idx] 
         injection_payload = copy.copy(DEFAULT_INJ_DICT)
         injection_payload["injection_program"] = self.injection_program_name
-        injection_payload["beam_no"] = self.beam_no
-        injection_payload["injection_program_id"] = self.current_idx
-        injection_payload["beam_x"] = current_frb['beam_x']
-        injection_payload["beam_y"] = current_frb['beam_y']
-        injection_payload["dm"] = current_frb['dm']
-        injection_payload["tau_1_ghz"] = current_frb['tau_1_ghz']
-        injection_payload["pulse_width_ms"] = current_frb['pulse_width_ms']
-        injection_payload["fluence"] = current_frb['fluence']
-        injection_payload["spindex"] = current_frb['spindex']
-        injection_payload["running"] = current_frb['running']
+        injection_payload["beam_no"] = int(self.beam_no)
+        injection_payload["injection_program_id"] = int(self.current_idx)
+        injection_payload["beam_x"] = float(current_frb['beam_x'])
+        injection_payload["beam_y"] = float(current_frb['beam_y'])
+        injection_payload["dm"] = float(current_frb['dm'])
+        injection_payload["tau_1_ghz_ms"] = float(current_frb['tau_1_ghz'])
+        injection_payload["pulse_width_ms"] = float(current_frb['pulse_width_ms'])
+        injection_payload["fluence_jy_ms"] = float(current_frb['fluence'])
+        injection_payload["spindex"] = float(current_frb['spindex'])
+        injection_payload["running"] = float(current_frb['running'])
         current_time = UTC.localize(dt.utcnow())
         injection_time = current_time + td(seconds = self.injection_future_time)
         injection_payload["injection_time"] = injection_time.strftime(INJ_DATE_FORMAT)
@@ -86,14 +87,19 @@ class InjectionHandler(object):
         #"gaussian_fwhm": 0.0,
 
         if not self.dry_run:
-            r = requests.post(self.url+self.endpoint, data = injection_payload, timeout=5)
+            self.logger.debug('Injecting {} with {}'.format(self.url+self.endpoint, json.dumps(injection_payload)))
+            r = requests.post(self.url+self.endpoint, json = json.dumps(injection_payload), timeout=5)
             if r.status_code == 200:
                 self.logger.info('Injected event {}'.format(self.current_idx))
                 self.frbs[self.current_idx]['injected'] = True
             else:
-                self.logger.warning('Could not successfully inject. This is the HTTP response I got {}'.format(r.status_code))
-
-            return r.json['uuid']
+                self.logger.warning('Could not successfully inject. This is the HTTP response I got {} {}'.format(r.status_code, r.text))
+            try:
+                uuid = r.json().get('uuid', None)
+            except Exception as e:
+                uuid = None
+                self.logger.warning('JSONDecodeError')
+            return uuid
         else:
             self.logger.info('DRY_RUN: Injected event {}'.format(self.current_idx))
 
@@ -103,9 +109,12 @@ class InjectionHandler(object):
         self.logger.info('Paused injections')
         
     def resume_injections(self):
-        self.pause_lock.release()
-        self.logger.info('Resumed injections')
-
+        try:
+            self.pause_lock.release()
+            self.logger.info('Resumed injections')
+        except RuntimeError:
+            self.logger.warning("Tried to resume an unlocked pause_lock!")
+        
     def stop_injections(self,blocking):
         self.logger.info('Stopping the thread!')
         self.run = False
@@ -129,18 +138,11 @@ if __name__=='__main__':
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
                     level=logging.DEBUG)
 
-    with h5py.File('fake_injection_schedule.h5') as fh:
-        frbs = fh['injection_frbs_by_beam']['1024']
+    with h5py.File('rack_5_only_injections_two_nodes.h5') as fh:
+        frbs = fh['injection_frbs_by_beam']['1064']
 
         logging.info("Starting handler")
-        handler = InjectionHandler(1024, frbs, 'test123', 'mimic', 'endpoint', 2, 20, True)
-        sleep(30)
-        logging.info('Pausing handler')
-        handler.pause_injections()
-        sleep(30)
-        logging.info('Unpausing handler')
-        handler.unpause_injections()
-        sleep(20)
+        handler = InjectionHandler(1064, frbs, 'rack_5_only_injections_two_nodes', 'http://frb-vsop.chime:8220', '/generate-pulse', 5, 600, False)
         logging.info("Stopping handler")
-        handler.stop_injections()
+        handler.stop_injections(blocking=True)
         logging.info("Handler stopped")
