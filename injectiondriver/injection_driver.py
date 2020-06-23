@@ -28,7 +28,6 @@ class InjectionDriver(object):
         self.logger.info("Opened file {}".format(self.filename))
 
         self.num_beams = 4 # fixed for now.
-        self.num_active_injection_beams = 0
 
         self.mimic_url = mimic_url
         self.frbmaster_url = frbmaster_url
@@ -42,10 +41,7 @@ class InjectionDriver(object):
         
         # setup an empty list for InjectionHandlers
         self.injection_handlers = []
-        self.current_beam_nos = []
-
-        self.reset_beams() # clear all beam duplication
-
+        self.current_beam_nos = self.receiver_status()
         self.update_injection_status_from_injectiondb()
         
         self.injection_beam_order = []
@@ -94,6 +90,7 @@ class InjectionDriver(object):
 
         self.run_thread.join()
         self.update_thread.join()
+        self.fh.close()
         self.logger.info('Stopped everything')
 
     def run_loop(self):
@@ -112,16 +109,60 @@ class InjectionDriver(object):
                 new_beam_nos = self.injection_beam_order[0:num_new_beams]
                 self.logger.info("Chose new beams {}".format(new_beam_nos))
             
+                start_success=False
                 for new_beam_no in new_beam_nos:
-                    self.start_beam(new_beam_no)
+                    resp = self.start_beam(new_beam_no)
+                    if resp == 200:
+                        start_success=True
+                        break
+                    else:
+                        sleep(1)
+                if not start_success:
+                    self.logger.error("Sending nodes {} could not be started. Human help is needed! Exiting.".format(new_beam_nos))
+                    self.run=False
+                    return
+    
 
-            self.logger.debug("Waiting 10 seconds to stop beams")
-            sleep(10) # wait for 10 seconds to ensure that the reciever node crashes :)
+            self.logger.debug("Waiting {:d} seconds to stop beams".format(self.beam_stop_wait_time))
+            sleep(self.beam_stop_wait_time) # wait for XX seconds to ensure that the reciever node crashes :)
 
-            # stop old beams
-            self.logger.debug("Stopping old beams")
-            for beam_no in self.current_beam_nos:
-                self.stop_beam(beam_no)
+
+            if not set(self.current_beam_nos)==set(new_beam_nos):
+                # corner case can happen at the beginning.
+                # stop old beams
+                stop_success=False
+
+                if self.current_beam_nos==[]:
+                    stop_success=True
+                    # nothing to stop
+
+                self.logger.debug("Stopping old beams")
+                for beam_no in self.current_beam_nos:
+                    resp = self.stop_beam(beam_no)
+                    if resp == 200:
+                        stop_success=True
+                        break
+                    else:
+                        sleep(1)
+                if not stop_success:
+                    self.logger.error("Sending nodes {} could not be stopped. Human help is needed! Exiting.".format(new_beam_nos))
+                    self.run=False
+                    return
+            
+            # check what the beam numbers are on the received node
+            ntries = 6
+            for i in range(ntries):
+                received_beams = self.receiver_status()
+                self.logger.debug('Receiver node is getting {} beams'.format(received_beams))
+                if set(received_beams) == set(new_beam_nos):
+                    break
+                else:
+                    self.logger.warning('Receiver node is not receving correct beams. Waiting ...'.format(received_beams))
+                    sleep(10)
+                if i==ntries-1:
+                    self.logger.error("Reciever node is not receving correct beams despite {} tries. Human help is needed! Exiting.".format(ntries))
+                    self.run=False
+                    return
 
             self.logger.debug("Waiting for new beam variances to get to correct level")
             sleep(self.beam_start_wait_time) # wait for a long time to 
@@ -149,9 +190,6 @@ class InjectionDriver(object):
     def update_loop(self):
         return 0
     
-    def update_active_injection_beams(self):
-        self.num_active_injection_beams = len([1 for ih in self.injection_handlers if ih.run])
-        
     def reset_beams(self):
         """
         Stop duplication on all beams
@@ -171,31 +209,47 @@ class InjectionDriver(object):
         Start beam duplication for beam_no
         """
         if not self.dry_run:
-            r = requests.post(self.mimic_url+'/start-fork/{:d}'.format(beam_no))
-            return r.status_code
+            self.logger.info('Starting beam {:04d}'.format(beam_no))
+            try:
+                r = requests.get(self.mimic_url+'/start-fork/{:d}'.format(beam_no), timeout=15)
+                return r.status_code
+            except Exception as e:
+                self.logger.warning("Got exception in starting the beam {}".format(e))
+                self.logger.warning("Should be okay as long as other beams were started.")
+                return 0
         else:
-            self.logger.info("DRY_RUN: Fake start_beam {:04d}".format(beam_no))
+            self.logger.debug("DRY_RUN: Fake start_beam {:04d}".format(beam_no))
+        return 0
 
     def stop_beam(self, beam_no):
         """
         Stop beam duplication for beam_no
         """
         if not self.dry_run:
-            r = requests.post(self.mimic_url+'/stop-fork/{:d}'.format(beam_no))
-            return r.status_code
+            self.logger.info('Stopping beam {:04d}'.format(beam_no))
+            try:
+                r = requests.get(self.mimic_url+'/stop-fork/{:d}'.format(beam_no), timeout=15)
+                return r.status_code
+            except Exception as e:
+                self.logger.warning("Got exception in stopping the beam {}".format(e))
+                self.logger.warning("Should be okay as long as other beams were stopped.")
+                return 0
         else:
-            self.logger.info("DRY_RUN: Fake stop_beam {:04d}".format(beam_no))
+            self.logger.debug("DRY_RUN: Fake stop_beam {:04d}".format(beam_no))
+        return 0
     
     def update_injection_status_from_injectiondb(self):
         """
         Updates the injected_flags in the injection file from the injection database.
         """
         if self.dry_run:
-            self.logger.info("DRY_RUN: Updating injection_status_from_injectiondb")
+            self.logger.debug("DRY_RUN: Updating injection_status_from_injectiondb")
             return
 
         r = requests.get(self.frbmaster_url+'/v2/mimic/injection/program/{}'.format(self.filename))
         injections = r.json()['injections']
+
+        self.logger.info('Got {} existing injections'.format(len(injections)))
 
         injection_ids = [inj['injection_program_id'] for inj in injections]
         beams = [inj['beams'][0] for inj in injections]
@@ -204,6 +258,7 @@ class InjectionDriver(object):
             try:
                 injection_id = int(injection_ids[i])
                 self.update_frb_injection_in_file(beams[i], injection_id)
+                self.logger.debug('Updated FRB {} in beam {}'.format(injection_id, beams[i]))
             except ValueError:
                 self.logger.warning("Could not convert injection ID {} to int".format(injection_ids[i]))
 
@@ -318,7 +373,22 @@ class InjectionDriver(object):
         """
         Get a status of all the beams that the receiver node is receiving.
         """
-        return 0
+        try:
+            r = requests.get(self.mimic_url+'/received_beams', timeout=15)
+            if r.status_code == 200:
+                beams_10k = r.json()
+                beams = []
+                for beam in beams_10k:
+                    beams.append(int(beam)-10000)
+            else:
+                self.logger.warning('Got a bad response from receiver! {}'.format(r.status_code))
+                beams=[]
+
+        except Exception as e:
+            self.logger.warning('Got timeout from received_beams. Should be okay unless it happens too often.')
+            beams=[]
+            
+        return beams
 
     def stop_injection_handlers(self):
         self.logger.info("Stopping all injection handlers")
@@ -327,20 +397,16 @@ class InjectionDriver(object):
         
 
 if __name__=='__main__':
-    injd = InjectionDriver('rack_5_only_injections_sparse.h5', 
-                           "http://frb-vsop:8220/", 
-                           "http://frb-vsop:8001/",
+    injd = InjectionDriver('rack_5_only_injections_three_nodes.h5', 
+                           "http://frb-vsop.chime:8220", 
+                           "http://frb-vsop.chime:8001",
                            "/generate-pulse", 
-                           1,  # beam_start_wait_time   s
+                           30,  # beam_start_wait_time   s
                            1,  # beam_stop_wait_time    s
-                           1,  # injection_wait_time    s
-                           1,  # injection_future_time  s
-                           True)
+                           10,  # injection_wait_time    s
+                           30,  # injection_future_time  s
+                           False)
 
     injd.start()
-    sleep(90)
-    injd.pause()
-    sleep(30)
-    injd.resume()
-    sleep(60)
+    sleep(600)
     injd.stop()

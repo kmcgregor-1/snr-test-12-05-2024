@@ -88,18 +88,25 @@ class InjectionHandler(object):
 
         if not self.dry_run:
             self.logger.debug('Injecting {} with {}'.format(self.url+self.endpoint, json.dumps(injection_payload)))
-            r = requests.post(self.url+self.endpoint, json = json.dumps(injection_payload), timeout=5)
+            try:
+                r = requests.post(self.url+self.endpoint, json=injection_payload)
+            except Exception as e:
+                self.logger.warning("Could not inject at all! Got exception {}".format(e))
+
             if r.status_code == 200:
                 self.logger.info('Injected event {}'.format(self.current_idx))
                 self.frbs[self.current_idx]['injected'] = True
             else:
                 self.logger.warning('Could not successfully inject. This is the HTTP response I got {} {}'.format(r.status_code, r.text))
+
             try:
-                uuid = r.json().get('uuid', None)
+                uuid = r.json()
+                self.logger.info('Successfully injected event {} with uuid {}'.format(self.current_idx, uuid))
             except Exception as e:
                 uuid = None
-                self.logger.warning('JSONDecodeError')
+                self.logger.warning("Could not JSONDecode (). Got following error: {}".format(e))
             return uuid
+
         else:
             self.logger.info('DRY_RUN: Injected event {}'.format(self.current_idx))
 
@@ -139,10 +146,11 @@ if __name__=='__main__':
                     level=logging.DEBUG)
 
     with h5py.File('rack_5_only_injections_two_nodes.h5') as fh:
-        frbs = fh['injection_frbs_by_beam']['1064']
+        frbs = fh['injection_frbs_by_beam']['1067']
 
         logging.info("Starting handler")
         handler = InjectionHandler(1064, frbs, 'rack_5_only_injections_two_nodes', 'http://frb-vsop.chime:8220', '/generate-pulse', 5, 600, False)
+        sleep(120)
         logging.info("Stopping handler")
         handler.stop_injections(blocking=True)
         logging.info("Handler stopped")
