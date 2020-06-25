@@ -4,6 +4,7 @@ import threading
 import copy
 import numpy as np
 import logging
+import h5py
 
 from time import sleep
 from datetime import datetime as dt, timedelta as td
@@ -18,7 +19,7 @@ class InjectionHandler(object):
     """
     def __init__(self,
                  beam_no,
-                 frbs,
+                 frbs, # either numpy array or H5 dataset.
                  injection_program_name,
                  mimic_url,
                  injection_endpoint,
@@ -27,7 +28,14 @@ class InjectionHandler(object):
                  dry_run=False):
 
         self.beam_no = beam_no
-        self.frbs = frbs
+
+        if isinstance(frbs, h5py.Dataset):
+            self.dataset = frbs
+            self.frbs = self.dataset[()]
+        else:
+            self.dataset = None
+            self.frbs = frbs
+
         self.injection_program_name = injection_program_name
         self.url = mimic_url
         self.endpoint = injection_endpoint
@@ -53,9 +61,11 @@ class InjectionHandler(object):
             with self.pause_lock:
                 if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
                     self.logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
-                    self.inject_frb()
+                    uuid = self.inject_frb()
                     sleep(delay_from_dm(self.frbs[self.current_idx]['dm'])
                           + self.injection_wait_time)
+                    if uuid is not None:
+                        self.frbs[self.current_idx]['injected']=True
                 self.current_idx += 1
             
         self.logger.info("Finished injecting")
@@ -128,6 +138,14 @@ class InjectionHandler(object):
         if blocking:
             self.run_thread.join()
             self.logger.info('Stopped thread')
+
+    def update_file(self):
+        if self.dataset is not None and len(self.frbs)>0:
+            self.logger.info('Writing updated FRB array to disk')
+            self.dataset.write_direct(self.frbs)# write to h5 file.
+            self.dataset.flush()
+        else:
+            self.logger.info("update_file -- Nothing to update.")
 
     def get_injection_status(self):
 

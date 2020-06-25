@@ -177,6 +177,7 @@ class InjectionDriver(object):
 
             self.logger.debug("Waiting for all injection handlers to finish injecting")
             self.wait_for_all_injection_handlers()
+            self.update_injections_file()
             self.logger.debug("All injection handlers to finish injecting")
             self.injection_handlers = []
 
@@ -186,9 +187,6 @@ class InjectionDriver(object):
 
         self.logger.info("Run loop is complete. Exiting")
         return
-
-    def update_loop(self):
-        return 0
     
     def reset_beams(self):
         """
@@ -290,6 +288,7 @@ class InjectionDriver(object):
         try:
             frbs = self.fh['injection_frbs_by_beam']["{:04d}".format(beam_no)] 
             self.logger.debug("Read {} FRBs for beam {:04d}".format(len(frbs), beam_no))
+            self.logger.debug("frb dtype is {}".format(type(frbs)))
         except KeyError as e:
             self.warning("Could not read frbs for beam {:04d}. Got {}".format(beam_no, e))
             return []
@@ -394,12 +393,23 @@ class InjectionDriver(object):
         self.logger.info("Stopping all injection handlers")
         for ih in self.injection_handlers:
             ih.stop_injections()
-        
+
+    def update_injections_file(self):
+        """
+        Gets the frbs injected in each injection_handler and sets the injected flag in the file.
+        """
+        for ih in self.injection_handlers:
+            self.logger.debug('Updating the injections file for {}'.format(ih.beam_no))
+            self.fh['injection_frbs_by_beam']["{:04d}".format(ih.beam_no)] = ih.frbs
+            self.fh.flush()
+
+    def update_loop(self):
+        return 0
 
 if __name__=='__main__':
-    injd = InjectionDriver('rack_5_only_injections_three_nodes.h5', 
+    injd = InjectionDriver('rack_5_only_injections_sparse_200624.h5', 
                            "http://frb-vsop.chime:8220", 
-                           "http://frb-vsop.chime:8001",
+                           "http://frb-analysis2:8001",
                            "/generate-pulse", 
                            30,  # beam_start_wait_time   s
                            1,  # beam_stop_wait_time    s
@@ -408,5 +418,5 @@ if __name__=='__main__':
                            False)
 
     injd.start()
-    sleep(600)
+    sleep(3600)
     injd.stop()
