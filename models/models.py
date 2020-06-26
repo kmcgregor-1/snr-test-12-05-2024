@@ -28,14 +28,14 @@ class FRBInjections:
     )
     beam_no = doc.Integer("The beam number to inject into", required=True)
     dm = doc.Float("The dm of the pulse to be injected", required=True)
-    tau_1_ghz = doc.Float(
+    tau_1_ghz_ms = doc.Float(
         "The scattering time at 1GHz in ms of the pulse to be generated", required=True
     )
     pulse_width_ms = doc.Float(
-        "The width of the pulse to be generated, in ms", required=True
+        "The Gaussian FWHM width of the pulse to be generated, in ms", required=True
     )
-    fluence = doc.Float(
-        "The fluence of the pulse to be generated in BF * s if not applying a calibration, and Jy * s if applying a calibration",
+    fluence_jy_ms = doc.Float(
+        "The fluence of the pulse to be generated in BF * ms if not applying a calibration, and Jy * ms if applying a calibration",
         required=True,
     )
     spindex = doc.Float(
@@ -82,5 +82,13 @@ class FRBInjections:
     )
     sample_beam = doc.Boolean(
         "A boolean stating whether or not to sample the beam uniformly in (x,y) within the beam width using the data driven beam model. If a beam_x and beam_y are given, those are used instead.",
+        required=False,
+    )
+    use_empirical_spectral_model = doc.Boolean(
+        "A boolean stating whether to use the empirical spectral model (spectral index + running)",
+        required=False,
+    )
+    use_gaussian_spectral_model = doc.Boolean(
+        "A boolean stating whether to use a gaussian spectral model (gaussian centrel frequency + FWHM)",
         required=False,
     )

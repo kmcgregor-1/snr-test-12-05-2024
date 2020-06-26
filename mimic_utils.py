@@ -372,7 +372,7 @@ def get_sky_temp(ra, dec):
     t_sky = haslam[idx]
     return t_sky
 
-def fluence_to_snr_radiometer(fluence, width, ra, dec):
+def fluence_to_snr_radiometer(fluence_jy_ms, width, ra, dec):
     """
     Take a burst with a given fluence, width, ra, and dec, and calculate the SNR
     expected for the burst using the radiometer equation. Some representative
@@ -381,8 +381,8 @@ def fluence_to_snr_radiometer(fluence, width, ra, dec):
     INPUT: 
     ------ 
   
-    fluence : float
-        The input fluence of the simulated burst in Jy s    
+    fluence_jy_ms : float
+        The input fluence of the simulated burst in Jy ms
     width : float
         The input width of the simulated burst in ms
     ra : float
@@ -398,12 +398,17 @@ def fluence_to_snr_radiometer(fluence, width, ra, dec):
     """
     t_rec = 50. # K
     t_sky = get_sky_temp(ra, dec)
-    g = 1.
+    # Haslam map is at 408 MHz: scale using an index of -2.55
+    # to 600 MHz
+    t_sky *= (600./408.)**(-2.55)
+    # The below gain estimate comes from the first 13 paper, and was used to
+    # roughly estimate an FRB rate
+    g = 1.16 # K / Jy
     n_p = 2. # Number of polarisations
-    bw = 400. # Bandwidth in MHz
-    
+    bw = 400e6 # Bandwidth in Hz
+
     # Radiometer equation, see e.g. Handbook of Pulsar Astronomy by Lorimer & Kramer
-    snr = fluence * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
+    snr = (fluence_jy_ms / 1000.) * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
     return snr
 
 
