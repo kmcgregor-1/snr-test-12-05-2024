@@ -16,10 +16,10 @@ services:
       resources:
         reservations:
           cpus: '1'
-          memory: 128M
+          memory: 256M
         limits:
           cpus: '1'
-          memory: 256M
+          memory: 512M
     environment:
       - MIMIC_HOST=0.0.0.0
       - MIMIC_PORT=8220
