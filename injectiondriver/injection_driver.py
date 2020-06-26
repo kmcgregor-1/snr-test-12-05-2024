@@ -111,9 +111,8 @@ class InjectionDriver(object):
             
                 start_success=False
                 for new_beam_no in new_beam_nos:
-                    resp = self.start_beam(new_beam_no)
-                    if resp == 200:
-                        start_success=True
+                    start_success = self.start_beam(new_beam_no)
+                    if start_success:
                         break
                     else:
                         sleep(1)
@@ -136,9 +135,8 @@ class InjectionDriver(object):
 
                 self.logger.debug("Stopping old beams")
                 for beam_no in self.current_beam_nos:
-                    resp = self.stop_beam(beam_no)
-                    if resp == 200:
-                        stop_success=True
+                    stop_success = self.stop_beam(beam_no)
+                    if stop_success:
                         break
                     else:
                         sleep(1)
@@ -208,14 +206,18 @@ class InjectionDriver(object):
             self.logger.info('Starting beam {:04d}'.format(beam_no))
             try:
                 r = requests.get(self.mimic_url+'/start-fork/{:d}'.format(beam_no), timeout=15)
-                return r.status_code
+                if r.status_code==200:
+                    return r.json()
+                else:
+                    self.logger.warning("Got return code {}".format(r.status_code))
+                    return False
             except Exception as e:
                 self.logger.warning("Got exception in starting the beam {}".format(e))
                 self.logger.warning("Should be okay as long as other beams were started.")
-                return 0
+                return False
         else:
             self.logger.debug("DRY_RUN: Fake start_beam {:04d}".format(beam_no))
-        return 0
+            return False
 
     def stop_beam(self, beam_no):
         """
@@ -225,14 +227,18 @@ class InjectionDriver(object):
             self.logger.info('Stopping beam {:04d}'.format(beam_no))
             try:
                 r = requests.get(self.mimic_url+'/stop-fork/{:d}'.format(beam_no), timeout=15)
-                return r.status_code
+                if r.status_code==200:
+                    return r.json()
+                else:
+                    self.logger.warning("Got return code {}".format(r.status_code))
+                    return False
             except Exception as e:
                 self.logger.warning("Got exception in stopping the beam {}".format(e))
                 self.logger.warning("Should be okay as long as other beams were stopped.")
-                return 0
+                return False
         else:
             self.logger.debug("DRY_RUN: Fake stop_beam {:04d}".format(beam_no))
-        return 0
+            return False
     
     def update_injection_status_from_injectiondb(self):
         """
