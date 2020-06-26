@@ -118,10 +118,8 @@ class InjectionDriver(object):
                     else:
                         sleep(1)
                 if not start_success:
-                    self.logger.error("Sending nodes {} could not be started. Human help is needed! Exiting.".format(new_beam_nos))
-                    self.run=False
-                    return
-    
+                    self.logger.error("Forking for beams {} could not be started. Continuing to next set of beams".format(new_beam_nos))
+                    continue
 
             self.logger.debug("Waiting {:d} seconds to stop beams".format(self.beam_stop_wait_time))
             sleep(self.beam_stop_wait_time) # wait for XX seconds to ensure that the reciever node crashes :)
