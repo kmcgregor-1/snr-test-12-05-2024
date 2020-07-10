@@ -44,7 +44,7 @@ logging_format += "%(module)s::%(funcName)s():l%(lineno)d: "
 logging_format += "%(message)s"
 
 # Configure Logging
-logging.basicConfig(format=logging_format, level=logging.DEBUG)
+logging.basicConfig(filename='mimic.log',format=logging_format, level=logging.DEBUG)
 log = logging.getLogger()
 
 # Create the mimic app
@@ -396,10 +396,25 @@ async def start_fork(request, beam_no):
     )
     servers = {"start-fork-injections": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.start_fork(10000, ip_addr, port)
-    log.debug("RpcClient response: {}".format(resp))
-    log.info("Started fork for beam {}!".format(beam_no))
-    return json(True)
+    resp = client.start_fork(10000, ip_addr, port, timeout=10*1000) # RpcClient timeout is in ms
+    log.info("RpcClient response: {}".format(resp))
+    if resp[0] is None:
+        log.warning('Got response None for starting beam {}'.format(beam_no))
+        return_status = False
+    else:
+        try:
+            resp_str = resp[0].decode('UTF-8')
+            if resp_str=='':
+                log.info("Started fork for beam {}!".format(beam_no))
+                return_status = True
+            else:
+                log.info("Got resp_str = {} for starting beam {}".format(resp_str, beam_no))
+                return_status=False
+        except Exception as e:
+            log.warning('Got exception {} and return status {} for starting beam {}'.format(e, resp[0], beam_no))
+            return_status=False
+
+    return json(return_status)
 
 
 @app.get("/stop-fork/<beam_no:int>")
@@ -423,10 +438,26 @@ async def stop_fork(request, beam_no):
     )
     servers = {"stop-fork-injections": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.stop_fork(10000, ip_addr, port)
-    log.debug("RpcClient response: {}".format(resp))
-    log.info("Stopped fork for beam {}!".format(beam_no))
-    return json(True)
+    resp = client.stop_fork(10000, ip_addr, port, timeout=10*1000) # RpcClient timeout is in ms.
+    log.info("RpcClient response: {}".format(resp))
+    if resp[0] is None:
+        log.warning('Got response None for stopping beam {}'.format(beam_no))
+        return_status = False
+
+    else:
+        try:
+            resp_str = resp[0].decode('UTF-8')
+            if resp_str=='':
+                log.info("Stopped fork for beam {}!".format(beam_no))
+                return_status = True
+            else:
+                log.info("Got resp_str = {} for stopping beam {}".format(resp_str, beam_no))
+                return_status=False
+        except Exception as e:
+            log.warning('Got exception {} and return status {} for stopping beam {}'.format(e, resp[0], beam_no))
+            return_status=False
+    
+    return json(return_status)
 
 
 @app.get("/received_beams")
