@@ -8,7 +8,7 @@ import logging
 import requests
 
 # Environment variables
-from os import environ
+from os import environ, path
 
 # numpy
 import numpy as np
@@ -37,6 +37,9 @@ from ch_frb_l1.rpc_client import RpcClient
 # Utilities for mimic API
 from mimic_utils import *
 
+# The injection driver for use in the API
+from injectiondriver.injection_driver import InjectionDriver
+
 # Logging Config
 LOGGING_CONFIG = {}
 logging_format = "[%(asctime)s] %(process)d-%(levelname)s "
@@ -44,7 +47,7 @@ logging_format += "%(module)s::%(funcName)s():l%(lineno)d: "
 logging_format += "%(message)s"
 
 # Configure Logging
-logging.basicConfig(filename='mimic.log',format=logging_format, level=logging.DEBUG)
+logging.basicConfig(filename="mimic.log", format=logging_format, level=logging.DEBUG)
 log = logging.getLogger()
 
 # Create the mimic app
@@ -61,6 +64,9 @@ MIMIC_CONFIG = {
     "simpulse_port": environ.get("SIMPULSE_PORT", default="8221"),
     "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
+    "hdf5_file_location": environ.get(
+        "HDF5_FILE_LOCATION", default="/frb-archiver/injection_hdf5_files"
+    ),
 }
 
 master = frb_master.FRBMaster(
@@ -89,7 +95,7 @@ CHIME_nt = 1024
 # ASYNC FUNCTIONS #
 ###################
 
-    
+
 async def async_post(url, json_dict=None):
     """
     An asynchronous function to send a request to the simpulse container
@@ -133,7 +139,9 @@ async def notify_server_started(app, loop):
 
 # Route for generating a pulse
 @app.route("/generate-pulse", methods=["POST"], strict_slashes=True)
-@doc.summary("Generate an array of intensities using simpulse")
+@doc.summary(
+    "Generate an array of intensities to inject into the CHIME/FRB datastream using simpulse"
+)
 @doc.consumes(models.FRBInjections, location="body")
 async def generate_pulse(request):
     log.info("Beginning generate-pulse routine...")
@@ -229,7 +237,7 @@ async def generate_pulse(request):
     # spectrum once again. Note a decision is made here as to how exactly to
     # obtain the beam model position: either using ra/dec, using manual x/y, or
     # sampling within the beam width
-    
+
     # Base condition: should the beam model be applied?
     if apply_beam_model:
         # Secondary conditions: will we be using ra/dec to apply the beam model,
@@ -241,11 +249,15 @@ async def generate_pulse(request):
                 ra, dec, t_injection, beam_no, freqs
             )
         elif not use_ra_dec and not sample_beam:
-            log.info("Retrieving the sensitivity from the beam model using manual x/y...")
+            log.info(
+                "Retrieving the sensitivity from the beam model using manual x/y..."
+            )
             freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
             if not use_manual_xy:
                 beam_x, beam_y = get_beam_centre(beam_no)
-            beam_model = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
+            beam_model = get_beam_sensitivities_beamcoords(
+                beam_x, beam_y, beam_no, freqs
+            )
         elif sample_beam:
             log.info(
                 "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
@@ -253,9 +265,7 @@ async def generate_pulse(request):
             freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
             beam_model = beam_sampler(beam_no, freqs)
     else:
-        log.info(
-            "apply_beam_model = False, not applying beam model, continuing..."
-        )
+        log.info("apply_beam_model = False, not applying beam model, continuing...")
 
     # Apply calibration factor chosen
     # Note there is an L1 prescaling which happens to real data coming
@@ -274,7 +284,14 @@ async def generate_pulse(request):
         # applied here, as that number has been multiplied into the baseband data),
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
-        calibration_factor = (1024. ** 2.) * 2. * 128. * (1. / 32.) * (1. / 0.806745) * (1. / 400.)  # BF/Jy
+        calibration_factor = (
+            (1024.0 ** 2.0)
+            * 2.0
+            * 128.0
+            * (1.0 / 32.0)
+            * (1.0 / 0.806745)
+            * (1.0 / 400.0)
+        )  # BF/Jy
         log.info(
             "Input BF ms fluence: {}".format(
                 fluence_jy_ms * calibration_factor * l1_prescaling
@@ -293,7 +310,11 @@ async def generate_pulse(request):
     # Check that the spectral model sums to ~16384, which it should if the intrinsic
     # spectrum conserves fluence. Also check mean beam model sensitivity.
     should_be_16384 = np.sum(spectral_model) / (calibration_factor * l1_prescaling)
-    log.info("Sum of the spectral modulation list divided by calibration factors (should be 16384): {}".format(should_be_16384))
+    log.info(
+        "Sum of the spectral modulation list divided by calibration factors (should be 16384): {}".format(
+            should_be_16384
+        )
+    )
     log.info("Band averaged beam model sensitivity: {}".format(np.mean(beam_model)))
 
     # Use the radiometer equation to determine what the SNR for the given fluence
@@ -305,12 +326,10 @@ async def generate_pulse(request):
     # scales the sky temperature to 600 MHz, and is scaled by the mean of
     # the beam model sensitivities
     band_averaged_sensitivity = np.mean(beam_model)
-    pulse_pars["snr_radiometer"] = fluence_to_snr_radiometer(
-        fluence_jy_ms,
-        pulse_width_ms,
-        ra,
-        dec
-    ) * band_averaged_sensitivity
+    pulse_pars["snr_radiometer"] = (
+        fluence_to_snr_radiometer(fluence_jy_ms, pulse_width_ms, ra, dec)
+        * band_averaged_sensitivity
+    )
 
     # Keep a helpful extra parameter of band averaged beam model sensitivity
     pulse_pars["band_averaged_sensitivity"] = band_averaged_sensitivity
@@ -322,7 +341,7 @@ async def generate_pulse(request):
     )
     resp = await async_post(simpulse_url, json_dict=pulse_pars)
     log.info("response status: {}".format(resp.status_code))
-    
+
     if resp.status_code == 200:
         log.info("Injection successful! Inserting to database...")
         # Set frb-master dictionary
@@ -356,8 +375,12 @@ async def generate_pulse(request):
                 "use_manual_xy": pulse_pars["use_manual_xy"],
                 "sample_beam": pulse_pars["sample_beam"],
                 "apply_beam_model": pulse_pars["apply_beam_model"],
-                "use_empirical_spectral_model": pulse_pars["use_empirical_spectral_model"],
-                "use_gaussian_spectral_model": pulse_pars["use_gaussian_spectral_model"],
+                "use_empirical_spectral_model": pulse_pars[
+                    "use_empirical_spectral_model"
+                ],
+                "use_gaussian_spectral_model": pulse_pars[
+                    "use_gaussian_spectral_model"
+                ],
                 "snr_radiometer": pulse_pars["snr_radiometer"],
                 "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
             },
@@ -375,7 +398,158 @@ async def generate_pulse(request):
         return json(False)
 
 
+@app.route("/driver/initialize", methods=["POST"], strict_slashes=True)
+@doc.summary(
+    "Initializes the injection driver, which will read an injections hdf5 file and, when started, systematically go through all the injections in said file."
+)
+@doc.consumes(models.DriverPars, location="body")
+async def initialize_driver(request):
+    try:
+        log.info("Initializing the injection driver...")
+        driver_pars = request.json
+        hdf5_file_path = path.join(
+            MIMIC_CONFIG["hdf5_file_location"], driver_pars["filename"]
+        )
+
+        if not path.exists(hdf5_file_path):
+            log.info(
+                "Trying to find hdf5 file for injection driver at {}, but file doesn't exist!".format(
+                    hdf5_file_path
+                )
+            )
+            return_status = False
+            return json(return_status)
+
+        mimic_url = "http://{}:{}".format(
+            MIMIC_CONFIG["mimic_host"], MIMIC_CONFIG["mimic_port"]
+        )
+        frbm_url = "http://{}:{}".format(
+            MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
+        )
+        injection_endpoint = "/generate-pulse"
+
+        global injd
+        injd = InjectionDriver(
+            driver_pars["filename"],
+            mimic_url,
+            frbm_url,
+            injection_endpoint,
+            driver_pars["beam_start_wait_time_s"],
+            driver_pars["beam_stop_wait_time_s"],
+            driver_pars["injection_wait_time_s"],
+            driver_pars["injection_future_time_s"],
+            driver_pars["dry_run"],
+        )
+
+        log.info("Successfully created injection driver instance!")
+        return_status = True
+        return json(return_status)
+    except Exception as e:
+        log.warning("Got exception {} when starting injection driver...".format(e))
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/start", methods=["POST"], strict_slashes=True)
+@doc.summary("Starts the injection driver, assumed to be already initialized.")
+async def start_driver(request):
+    try:
+        log.info("Starting the injection driver...")
+        injd.start()
+        log.info("Injection driver successfully started!")
+        return_status = True
+        return json(return_status)
+    except Exception as e:
+        log.warning("Got exception {} when starting injection driver...".format(e))
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/stop", methods=["POST"], strict_slashes=True)
+@doc.summary("Stops the injection driver, assumed to be already initialized.")
+async def stop_driver(request):
+    try:
+        log.info("Stopping the injection driver...")
+        injd.stop()
+        log.info("Injection driver successfully stopped!")
+        return_status = True
+        return json(return_status)
+    except Exception as e:
+        log.warning("Got exception {} when stopping injection driver...".format(e))
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/pause", methods=["POST"], strict_slashes=True)
+@doc.summary("Stops the injection driver, assumed to be already initialized.")
+async def pause_driver(request):
+    try:
+        log.info("Pausing the injection driver...")
+        injd.pause()
+        log.info("Injection driver successfully paused!")
+        return_status = True
+        return json(return_status)
+    except Exception as e:
+        log.warning("Got exception {} when pausing injection driver...".format(e))
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/resume", methods=["POST"], strict_slashes=True)
+@doc.summary(
+    "Resumes the injection driver, assumed to be already initialized and paused."
+)
+async def resume_driver(request):
+    try:
+        log.info("Resuming the injection driver...")
+        injd.resume()
+        log.info("Injection driver successfully resumed!")
+        return_status = True
+        return json(return_status)
+    except Exception as e:
+        log.warning("Got exception {} when resuming injection driver...".format(e))
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/current_beams", methods=["GET"], strict_slashes=True)
+@doc.summary("Gets the current beams the injection driver is injecting into.")
+async def get_driver_current_beams(request):
+    try:
+        log.info("Requesting current injection beams from driver...")
+        return json(injd.current_beam_nos)
+    except Exception as e:
+        log.warning(
+            "Got exception {} when retrieving injection driver beams...".format(e)
+        )
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/beam_order", methods=["GET"], strict_slashes=True)
+@doc.summary("Gets the future order of beams for injection.")
+async def start_driver(request):
+    pass
+
+
+@app.route("/driver/current_beams", methods=["GET"], strict_slashes=True)
+@doc.summary("Gets the current beams the injection driver is injecting into.")
+async def get_driver_current_beams(request):
+    try:
+        log.info("Requesting current injection beams from driver...")
+        return json(injd.current_beam_nos)
+    except Exception as e:
+        log.warning(
+            "Got exception {} when retrieving injection driver beams...".format(e)
+        )
+        return_status = False
+        return json(return_status)
+
+
 @app.get("/start-fork/<beam_no:int>")
+@doc.summary(
+    "Starts a fork of intensity data to the receiver node for a given beam number."
+)
 async def start_fork(request, beam_no):
     assert (
         0 < beam_no < 256
@@ -396,28 +570,39 @@ async def start_fork(request, beam_no):
     )
     servers = {"start-fork-injections": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.start_fork(10000, ip_addr, port, timeout=10*1000) # RpcClient timeout is in ms
+    resp = client.start_fork(
+        10000, ip_addr, port, timeout=10 * 1000
+    )  # RpcClient timeout is in ms
     log.info("RpcClient response: {}".format(resp))
     if resp[0] is None:
-        log.warning('Got response None for starting beam {}'.format(beam_no))
+        log.warning("Got response None for starting beam {}".format(beam_no))
         return_status = False
     else:
         try:
-            resp_str = resp[0].decode('UTF-8')
-            if resp_str=='':
+            resp_str = resp[0].decode("UTF-8")
+            if resp_str == "":
                 log.info("Started fork for beam {}!".format(beam_no))
                 return_status = True
             else:
-                log.info("Got resp_str = {} for starting beam {}".format(resp_str, beam_no))
-                return_status=False
+                log.info(
+                    "Got resp_str = {} for starting beam {}".format(resp_str, beam_no)
+                )
+                return_status = False
         except Exception as e:
-            log.warning('Got exception {} and return status {} for starting beam {}'.format(e, resp[0], beam_no))
-            return_status=False
+            log.warning(
+                "Got exception {} and return status {} for starting beam {}".format(
+                    e, resp[0], beam_no
+                )
+            )
+            return_status = False
 
     return json(return_status)
 
 
 @app.get("/stop-fork/<beam_no:int>")
+@doc.summary(
+    "Stops a fork of intensity data to the receiver node for a given beam number."
+)
 async def stop_fork(request, beam_no):
     assert (
         0 < beam_no < 256
@@ -438,40 +623,49 @@ async def stop_fork(request, beam_no):
     )
     servers = {"stop-fork-injections": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.stop_fork(10000, ip_addr, port, timeout=10*1000) # RpcClient timeout is in ms.
+    resp = client.stop_fork(
+        10000, ip_addr, port, timeout=10 * 1000
+    )  # RpcClient timeout is in ms.
     log.info("RpcClient response: {}".format(resp))
     if resp[0] is None:
-        log.warning('Got response None for stopping beam {}'.format(beam_no))
+        log.warning("Got response None for stopping beam {}".format(beam_no))
         return_status = False
 
     else:
         try:
-            resp_str = resp[0].decode('UTF-8')
-            if resp_str=='':
+            resp_str = resp[0].decode("UTF-8")
+            if resp_str == "":
                 log.info("Stopped fork for beam {}!".format(beam_no))
                 return_status = True
             else:
-                log.info("Got resp_str = {} for stopping beam {}".format(resp_str, beam_no))
-                return_status=False
+                log.info(
+                    "Got resp_str = {} for stopping beam {}".format(resp_str, beam_no)
+                )
+                return_status = False
         except Exception as e:
-            log.warning('Got exception {} and return status {} for stopping beam {}'.format(e, resp[0], beam_no))
-            return_status=False
-    
+            log.warning(
+                "Got exception {} and return status {} for stopping beam {}".format(
+                    e, resp[0], beam_no
+                )
+            )
+            return_status = False
+
     return json(return_status)
 
 
 @app.get("/received_beams")
+@doc.summary("Retrieves the currently forked beams from the receiver node.")
 async def received_beams(request):
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
-    servers = {"receiver_node": "tcp://10.8.210.16:5555"} # cfan6
+    servers = {"receiver_node": "tcp://10.8.210.16:5555"}  # cfan6
     client = RpcClient(servers=servers)
     resp = client.get_statistics()[0]
     log.debug("RpcClient response: {}".format(resp))
 
     # first two entries are for the cpu process stats
     # index 2 onwards refers to the beams.
-    received_beams = [x[b'beam_id'] for x in resp[2:]]
+    received_beams = [x[b"beam_id"] for x in resp[2:]]
 
     return json(received_beams)
 

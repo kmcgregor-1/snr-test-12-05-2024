@@ -57,7 +57,7 @@ ghost_fraction = np.array(
         0.63381582,
     ]
 )
-    
+
 
 #############
 # CONSTANTS #
@@ -345,7 +345,9 @@ def get_bonsai_variances(beam_no, master):
 
 haslam_path = "/frb-archiver/haslam_map/haslam408_ds_Remazeilles2014.fits"
 haslam_lb = hp.read_map(haslam_path, dtype=float)
-haslam = hp.Rotator(coord=['G', 'C']).rotate_map_pixel(haslam_lb)  # change map to ra, dec coordinates
+haslam = hp.Rotator(coord=["G", "C"]).rotate_map_pixel(
+    haslam_lb
+)  # change map to ra, dec coordinates
 nside = hp.npix2nside(len(haslam))
 
 
@@ -372,6 +374,7 @@ def get_sky_temp(ra, dec):
     t_sky = haslam[idx]
     return t_sky
 
+
 def fluence_to_snr_radiometer(fluence_jy_ms, width, ra, dec):
     """
     Take a burst with a given fluence, width, ra, and dec, and calculate the SNR
@@ -396,25 +399,25 @@ def fluence_to_snr_radiometer(fluence_jy_ms, width, ra, dec):
     snr : float
         The estimated resulting SNR using the radiometer equation
     """
-    t_rec = 50. # K
+    t_rec = 50.0  # K
     t_sky = get_sky_temp(ra, dec)
     # Haslam map is at 408 MHz: scale using an index of -2.55
     # to 600 MHz
-    t_sky *= (600./408.)**(-2.55)
+    t_sky *= (600.0 / 408.0) ** (-2.55)
     # The below gain estimate comes from the first 13 paper, and was used to
     # roughly estimate an FRB rate
-    g = 1.16 # K / Jy
-    n_p = 2. # Number of polarisations
-    bw = 400e6 # Bandwidth in Hz
+    g = 1.16  # K / Jy
+    n_p = 2.0  # Number of polarisations
+    bw = 400e6  # Bandwidth in Hz
 
     # Radiometer equation, see e.g. Handbook of Pulsar Astronomy by Lorimer & Kramer
     snr = fluence_jy_ms * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
     return snr
 
 
-#---------------
+# ---------------
 # BEAM POSITIONS
-#---------------
+# ---------------
 
 
 def get_beam_centre(beam_no):
