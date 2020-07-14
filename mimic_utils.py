@@ -408,7 +408,7 @@ def fluence_to_snr_radiometer(fluence_jy_ms, width, ra, dec):
     bw = 400e6 # Bandwidth in Hz
 
     # Radiometer equation, see e.g. Handbook of Pulsar Astronomy by Lorimer & Kramer
-    snr = (fluence_jy_ms / 1000.) * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
+    snr = fluence_jy_ms * g * np.sqrt(n_p * bw) / ((t_rec + t_sky) * np.sqrt(width))
     return snr
 
 

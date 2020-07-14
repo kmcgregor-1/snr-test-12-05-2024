@@ -494,4 +494,4 @@ async def get_config(request):
 if __name__ == "__main__":
     mimic_host = "{}".format(MIMIC_CONFIG["mimic_host"])
     mimic_port = int(MIMIC_CONFIG["mimic_port"])
-    app.run(host=mimic_host, port=mimic_port, debug=True)
+    app.run(host=mimic_host, port=mimic_port, debug=True, workers=5)

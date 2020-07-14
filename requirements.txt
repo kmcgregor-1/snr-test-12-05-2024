@@ -25,8 +25,7 @@ ephem==3.7.7.0
 execnet==1.6.1
 future==0.17.1
 gitdb==4.0.2
-gitdb2==2.0.5
-GitPython==2.1.13
+GitPython==3.1.0
 h11==0.8.1
 h2==3.1.1
 h5py==2.10.0
