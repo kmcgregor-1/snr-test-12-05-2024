@@ -39,6 +39,7 @@ from mimic_utils import *
 
 # The injection driver for use in the API
 from injectiondriver.injection_driver import InjectionDriver
+global injd
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -405,11 +406,12 @@ async def generate_pulse(request):
 @doc.consumes(models.DriverPars, location="body")
 async def initialize_driver(request):
     try:
-        log.info("Initializing the injection driver...")
+        log.info("Loading in parameters from driver initialization request...")
         driver_pars = request.json
         hdf5_file_path = path.join(
             MIMIC_CONFIG["hdf5_file_location"], driver_pars["filename"]
         )
+        log.info("Driver pars: {}".format(driver_pars))
 
         if not path.exists(hdf5_file_path):
             log.info(
@@ -427,10 +429,10 @@ async def initialize_driver(request):
             MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
         )
         injection_endpoint = "/generate-pulse"
-
-        global injd
+        
+        log.info("Initializing the injection driver...")
         injd = InjectionDriver(
-            driver_pars["filename"],
+            hdf5_file_path,
             mimic_url,
             frbm_url,
             injection_endpoint,
@@ -445,7 +447,7 @@ async def initialize_driver(request):
         return_status = True
         return json(return_status)
     except Exception as e:
-        log.warning("Got exception {} when starting injection driver...".format(e))
+        log.warning("Got exception {} when initializing injection driver...".format(e))
         return_status = False
         return json(return_status)
 
@@ -530,20 +532,6 @@ async def get_driver_current_beams(request):
 @doc.summary("Gets the future order of beams for injection.")
 async def start_driver(request):
     pass
-
-
-@app.route("/driver/current_beams", methods=["GET"], strict_slashes=True)
-@doc.summary("Gets the current beams the injection driver is injecting into.")
-async def get_driver_current_beams(request):
-    try:
-        log.info("Requesting current injection beams from driver...")
-        return json(injd.current_beam_nos)
-    except Exception as e:
-        log.warning(
-            "Got exception {} when retrieving injection driver beams...".format(e)
-        )
-        return_status = False
-        return json(return_status)
 
 
 @app.get("/start-fork/<beam_no:int>")
