@@ -46,12 +46,12 @@ def make_fake_frbs(num_frbs, min_beam=None, max_beam=None):
     else:
         data['beam_no'] = np.random.randint(min_beam, max_beam, size=num_frbs)
 
-    data['beam_x'] = -0.4+0.4*data['beam_no']%1000 + np.random.uniform(-0.2, 0.2, size=num_frbs)
+    data['beam_x'] = -0.4+0.4*data['beam_no']//1000 + np.random.uniform(-0.2, 0.2, size=num_frbs)
     data['beam_y'] = ((data['beam_no']%1000)/128-1)*60 +  np.random.uniform(-0.2, 0.2, size=num_frbs)
     data['dm'] = np.random.uniform(30, 1000, size=num_frbs)
     data['tau_1_ghz'] = np.random.uniform(0, 1, size=num_frbs)
     data['pulse_width_ms'] = np.random.uniform(0.01, 10, size=num_frbs)
-    data['fluence'] = np.random.uniform(20, 50, size=num_frbs)
+    data['fluence'] = np.random.uniform(100, 200, size=num_frbs)
     data['spindex'] = np.random.uniform(-1, 1, size=num_frbs)
     data['running'] = 0
     
