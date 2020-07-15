@@ -6,7 +6,7 @@ import numpy as np
 import logging
 import h5py
 
-from time import sleep
+from time import time, sleep
 from datetime import datetime as dt, timedelta as td
 from pytz import UTC
 
@@ -60,12 +60,21 @@ class InjectionHandler(object):
 
             with self.pause_lock:
                 if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
+                    t0 = time()
                     self.logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
                     uuid = self.inject_frb()
-                    sleep(delay_from_dm(self.frbs[self.current_idx]['dm'])
-                          + self.injection_wait_time)
+
                     if uuid is not None:
                         self.frbs[self.current_idx]['injected']=True
+                    else:
+                        self.logger.warning('UUID was None. Issue in injecting.')
+
+                    # Sleep, but account for the time required by the self.inject_frb call.
+                    sleep(max(0,
+                              delay_from_dm(self.frbs[self.current_idx]['dm'])
+                              + self.injection_wait_time 
+                              - (time()-t0)))
+ 
                 self.current_idx += 1
             
         self.logger.info("Finished injecting")
@@ -151,7 +160,9 @@ class InjectionHandler(object):
 
         status_dict = {'n_total':len(self.frbs),
                        'n_injected':np.count_nonzero(self.frbs['injected']),
-                       'current_index':self.current_index}
+                       'n_to_be_injected': np.count_nonzero(np.logical_and(self.frbs['to_inject'],
+                                                                           np.logical_not(self.frbs['injected']))),
+                       'current_index':self.current_idx}
 
         return status_dict
 

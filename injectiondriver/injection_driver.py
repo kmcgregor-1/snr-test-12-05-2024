@@ -146,7 +146,7 @@ class InjectionDriver(object):
                     return
             
             # check what the beam numbers are on the received node
-            ntries = 6
+            ntries = 10
             for i in range(ntries):
                 received_beams = self.receiver_status()
                 self.logger.debug('Receiver node is getting {} beams'.format(received_beams))
@@ -154,7 +154,7 @@ class InjectionDriver(object):
                     break
                 else:
                     self.logger.warning('Receiver node is not receving correct beams. Waiting ...'.format(received_beams))
-                    sleep(10)
+                    sleep(20)
                 if i==ntries-1:
                     self.logger.error("Reciever node is not receving correct beams despite {} tries. Human help is needed! Exiting.".format(ntries))
                     self.run=False
@@ -294,7 +294,7 @@ class InjectionDriver(object):
             self.logger.debug("Read {} FRBs for beam {:04d}".format(len(frbs), beam_no))
             self.logger.debug("frb dtype is {}".format(type(frbs)))
         except KeyError as e:
-            self.warning("Could not read frbs for beam {:04d}. Got {}".format(beam_no, e))
+            self.logger.warning("Could not read frbs for beam {:04d}. Got {}".format(beam_no, e))
             return []
         return frbs
 
@@ -318,6 +318,7 @@ class InjectionDriver(object):
         """
         
         # Choose a random node order
+        # TODO! do not include beams 3000--3007
         eno1_beams = np.concatenate(
             [np.arange(0,256,8),
              1000+np.arange(0,256,8),
@@ -404,11 +405,50 @@ class InjectionDriver(object):
         """
         for ih in self.injection_handlers:
             self.logger.debug('Updating the injections file for {}'.format(ih.beam_no))
-            self.fh['injection_frbs_by_beam']["{:04d}".format(ih.beam_no)] = ih.frbs
-            self.fh.flush()
-
+            ih.update_file()
+            
     def update_loop(self):
         return 0
+
+    def get_beam_order(self):
+        return self.injection_beam_order
+
+    def get_injection_status(self):
+        """
+        Returns the status of the full injection and the individual handlers
+        """
+        status = {}
+        
+        # check if pause_lock is locked. -1 == locked --> paused.
+        status['paused'] = (self.pause_lock.__str__().find('unlocked') == -1)
+
+        n_frbs, n_to_inject,n_to_be_injected, n_injected = self.calculate_injection_stats()
+
+        status['n_frbs_total'] = n_frbs
+        status['n_frbs_to_inject'] = n_to_inject
+        status['n_frbs_to_be_injected'] = n_to_be_injected
+        status['n_frbs_injected'] = n_injected
+
+        injection_handler_statuses = {}
+        for ih in self.injection_handlers:
+            injection_handler_statuses[ih.beam_no] = ih.get_injection_status()
+        status['injection_handlers'] = injection_handler_statuses
+        
+        return status
+
+    def calculate_injection_stats(self):
+        n_frbs = 0 
+        n_to_inject = 0
+        n_to_be_injected = 0
+        n_injected = 0
+        
+        for key in self.fh['injection_frbs_by_beam'].keys():
+            n_frbs+= len(self.fh['injection_frbs_by_beam'][key])
+            n_to_inject+= np.count_nonzero(self.fh['injection_frbs_by_beam'][key]['to_inject'])
+            n_to_be_injected+= np.count_nonzero(np.logical_and(self.fh['injection_frbs_by_beam'][key]['to_inject'], np.logical_not(self.fh['injection_frbs_by_beam'][key]['injected'])))
+            n_injected+= np.count_nonzero(self.fh['injection_frbs_by_beam'][key]['injected']) 
+
+        return n_frbs, n_to_inject, n_to_be_injected, n_injected
 
 if __name__=='__main__':
     injd = InjectionDriver('rack_5_only_injections_sparse_200624.h5', 
