@@ -404,7 +404,7 @@ async def generate_pulse(request):
     "Initializes the injection driver, which will read an injections hdf5 file and, when started, systematically go through all the injections in said file."
 )
 @doc.consumes(models.DriverPars, location="body")
-async def initialize_driver(request):
+async def initialize_driver(app, request):
     try:
         log.info("Loading in parameters from driver initialization request...")
         driver_pars = request.json
@@ -431,7 +431,7 @@ async def initialize_driver(request):
         injection_endpoint = "/generate-pulse"
         
         log.info("Initializing the injection driver...")
-        request.app.injd.initialize(
+        app.injd.initialize(
             hdf5_file_path,
             mimic_url,
             frbm_url,
@@ -443,8 +443,8 @@ async def initialize_driver(request):
             driver_pars["dry_run"],
         )
 
-        if request.app.injd.init:
-            log.info("Successfully created injection driver instance!")
+        if app.injd.init:
+            log.info("Successfully initialized injection driver instance!")
             return_status = True
         else:
             log.info("Could not successfully initialize!")
@@ -535,10 +535,11 @@ async def get_driver_current_beams(request):
 
 @app.route("/driver/beam_order", methods=["GET"], strict_slashes=True)
 @doc.summary("Gets the future order of beams for injection.")
-async def get_driver_beam_order(request):
+async def get_driver_beam_order(app, request):
     try:
         log.info("Requesting future injection beams from driver...")
-        beam_order = request.app.injd.get_beam_order()
+        log.info("driver init: {}".format(app.init))
+        beam_order = app.injd.injection_beam_order
         return json(beam_order)
     except Exception as e:
         log.warning(
@@ -546,6 +547,20 @@ async def get_driver_beam_order(request):
         )
         return_status = False
         return json(return_status)
+
+# @app.route("/driver/beam_order", methods=["GET"], strict_slashes=True)
+# @doc.summary("Gets the future order of beams for injection.")
+# async def get_driver_beam_order(request):
+#     #try:
+#     log.info("Requesting future injection beams from driver...")
+#     beam_order = request.app.injd.get_beam_order()
+#     return json(beam_order)
+#     #except Exception as e:
+#     #    log.warning(
+#     #        "Got exception {} when retreiving injection beam order".format(e)
+#     #    )
+#     #    return_status = False
+#     #    return json(return_status)
 
 
 @app.route("/driver/injection_status", methods=["GET"], strict_slashes=True)

@@ -23,8 +23,6 @@ class InjectionDriver(object):
         self.logger = logging.getLogger(__name__)
         self.init = False
 
-        return 0
-
     def initialize(
         self,
         filename,
@@ -80,6 +78,9 @@ class InjectionDriver(object):
         self.start_new_injection_handlers = threading.RLock()
 
         self.init = True
+        self.logger.info("Get beam order: {}".format(self.get_beam_order()))
+        self.logger.info("Injection beam order: {}".format(self.injection_beam_order))
+        self.logger.info("Made to end of InjectionDriver initialization!")
 
     def start(self):
 
@@ -534,6 +535,11 @@ class InjectionDriver(object):
             ih.update_file()
             
     def get_beam_order(self):
+        try:
+            assert self.init
+        except AssertionError as e:
+            self.logger.error("Need to initialize first!")
+            return "Error. InjectionDriver has not been initialized"
         return self.injection_beam_order
 
     def get_injection_status(self):
