@@ -39,7 +39,7 @@ from mimic_utils import *
 
 # The injection driver for use in the API
 from injectiondriver.injection_driver import InjectionDriver
-global injd
+#global injd
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -130,8 +130,8 @@ async def async_post(url, json_dict=None):
 # the server process begins
 @app.listener("before_server_start")
 async def setup(app, loop):
-    pass
-
+    app.injd = InjectionDriver()
+    app.injd.logger.debug("Successfully created InjectionDriver")
 
 @app.listener("after_server_start")
 async def notify_server_started(app, loop):
@@ -431,7 +431,7 @@ async def initialize_driver(request):
         injection_endpoint = "/generate-pulse"
         
         log.info("Initializing the injection driver...")
-        injd = InjectionDriver(
+        request.app.injd.initialize(
             hdf5_file_path,
             mimic_url,
             frbm_url,
@@ -443,8 +443,13 @@ async def initialize_driver(request):
             driver_pars["dry_run"],
         )
 
-        log.info("Successfully created injection driver instance!")
-        return_status = True
+        if request.app.injd.init:
+            log.info("Successfully created injection driver instance!")
+            return_status = True
+        else:
+            log.info("Could not successfully initialize!")
+            return_status = False
+
         return json(return_status)
     except Exception as e:
         log.warning("Got exception {} when initializing injection driver...".format(e))
@@ -457,7 +462,7 @@ async def initialize_driver(request):
 async def start_driver(request):
     try:
         log.info("Starting the injection driver...")
-        injd.start()
+        request.app.injd.start()
         log.info("Injection driver successfully started!")
         return_status = True
         return json(return_status)
@@ -472,7 +477,7 @@ async def start_driver(request):
 async def stop_driver(request):
     try:
         log.info("Stopping the injection driver...")
-        injd.stop()
+        request.app.injd.stop()
         log.info("Injection driver successfully stopped!")
         return_status = True
         return json(return_status)
@@ -487,7 +492,7 @@ async def stop_driver(request):
 async def pause_driver(request):
     try:
         log.info("Pausing the injection driver...")
-        injd.pause()
+        request.app.injd.pause()
         log.info("Injection driver successfully paused!")
         return_status = True
         return json(return_status)
@@ -504,7 +509,7 @@ async def pause_driver(request):
 async def resume_driver(request):
     try:
         log.info("Resuming the injection driver...")
-        injd.resume()
+        request.app.injd.resume()
         log.info("Injection driver successfully resumed!")
         return_status = True
         return json(return_status)
@@ -519,7 +524,7 @@ async def resume_driver(request):
 async def get_driver_current_beams(request):
     try:
         log.info("Requesting current injection beams from driver...")
-        return json(injd.current_beam_nos)
+        return json(request.app.injd.current_beam_nos)
     except Exception as e:
         log.warning(
             "Got exception {} when retrieving injection driver beams...".format(e)
@@ -530,8 +535,32 @@ async def get_driver_current_beams(request):
 
 @app.route("/driver/beam_order", methods=["GET"], strict_slashes=True)
 @doc.summary("Gets the future order of beams for injection.")
-async def start_driver(request):
-    pass
+async def get_driver_beam_order(request):
+    try:
+        log.info("Requesting future injection beams from driver...")
+        beam_order = request.app.injd.get_beam_order()
+        return json(beam_order)
+    except Exception as e:
+        log.warning(
+            "Got exception {} when retreiving injection beam order".format(e)
+        )
+        return_status = False
+        return json(return_status)
+
+
+@app.route("/driver/injection_status", methods=["GET"], strict_slashes=True)
+@doc.summary("Gets the status of injections.")
+async def get_driver_injection_status(request):
+    try:
+        log.info("Requesting status update from driver...")
+        beam_order = request.app.injd.get_injection_status()
+        return json(beam_order)
+    except Exception as e:
+        log.warning(
+            "Got exception {} when retreiving injection status".format(e)
+        )
+        return_status = False
+        return json(return_status)
 
 
 @app.get("/start-fork/<beam_no:int>")

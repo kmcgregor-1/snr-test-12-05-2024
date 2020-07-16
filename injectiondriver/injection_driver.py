@@ -18,7 +18,14 @@ logging.basicConfig(
 
 
 class InjectionDriver(object):
-    def __init__(
+    def __init__(self):
+        
+        self.logger = logging.getLogger(__name__)
+        self.init = False
+
+        return 0
+
+    def initialize(
         self,
         filename,
         mimic_url,
@@ -31,11 +38,15 @@ class InjectionDriver(object):
         dry_run=False,
     ):
 
-        self.logger = logging.getLogger(__name__)
-
         self.filename = filename
-        self.fh = h5py.File(self.filename, "r+")
-        self.logger.info("Opened file {}".format(self.filename))
+
+        try:
+            self.fh = h5py.File(self.filename, "r+")
+            self.logger.info("Opened file {}".format(self.filename))
+        except Exception as e:
+            self.logger.error("Could not open file {}. Got error {}. Exiting".format(self.filename, e))
+            self.init=False
+            return
 
         self.num_beams = 4  # fixed for now.
 
@@ -52,25 +63,45 @@ class InjectionDriver(object):
         # setup an empty list for InjectionHandlers
         self.injection_handlers = []
         self.current_beam_nos = self.receiver_status()
-        self.update_injection_status_from_injectiondb()
+
+        # comment out till further testing.
+        #self.update_injection_status_from_injectiondb()
 
         self.injection_beam_order = []
         self.make_random_beam_order()
 
         self.run_thread = threading.Thread(target=self.run_loop)
-        self.update_thread = threading.Thread(target=self.update_loop)
+
+        # this is unused.
+        #self.update_thread = threading.Thread(target=self.update_loop) 
 
         self.run = False
         self.pause_lock = threading.RLock()
         self.start_new_injection_handlers = threading.RLock()
 
+        self.init = True
+
     def start(self):
+
+        try:
+            assert self.init
+        except AssertionError as e:
+            self.logger.error("Need to initialize first!")
+            return "Error. InjectionDriver has not been initialized"
+
         self.logger.info("Starting run thread and update thread")
         self.run = True
         self.run_thread.start()
         self.update_thread.start()
 
     def pause(self):
+
+        try:
+            assert self.init
+        except AssertionError as e:
+            self.logger.error("Need to initialize first!")
+            return "Error. InjectionDriver has not been initialized"
+
         self.pause_lock.acquire()
         self.start_new_injection_handlers.acquire()
 
@@ -81,6 +112,13 @@ class InjectionDriver(object):
         self.logger.info("Paused Injections")
 
     def resume(self):
+
+        try:
+            assert self.init
+        except AssertionError as e:
+            self.logger.error("Need to initialize first!")
+            return "Error. InjectionDriver has not been initialized"
+
         self.pause_lock.release()
         self.start_new_injection_handlers.release()
 
@@ -90,6 +128,13 @@ class InjectionDriver(object):
         self.logger.info("Resumed Injections")
 
     def stop(self):
+
+        try:
+            assert self.init
+        except AssertionError as e:
+            self.logger.error("Need to initialize first!")
+            return "Error. InjectionDriver has not been initialized"
+
         self.logger.info("Stopping run thread and update thread")
         self.run = False
         self.start_new_injection_handlers.acquire()
@@ -98,9 +143,14 @@ class InjectionDriver(object):
         for ih in self.injection_handlers:
             ih.stop_injections(blocking=False)
 
-        self.run_thread.join()
-        self.update_thread.join()
+        try:
+            self.run_thread.join()
+        except Exception as e:
+            self.warning("Got exception {} in run_thread.join().".format(e))
+
+        #self.update_thread.join()
         self.fh.close()
+        self.init = False
         self.logger.info("Stopped everything")
 
     def run_loop(self):
@@ -483,9 +533,6 @@ class InjectionDriver(object):
             self.logger.debug('Updating the injections file for {}'.format(ih.beam_no))
             ih.update_file()
             
-    def update_loop(self):
-        return 0
-
     def get_beam_order(self):
         return self.injection_beam_order
 
