@@ -93,7 +93,7 @@ class InjectionDriver(object):
         self.logger.info("Starting run thread and update thread")
         self.run = True
         self.run_thread.start()
-        self.update_thread.start()
+        #self.update_thread.start()
 
     def pause(self):
 
