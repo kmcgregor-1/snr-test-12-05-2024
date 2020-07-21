@@ -179,10 +179,13 @@ class InjectionDriver(object):
                         sleep(1)
                 if not start_success:
                     self.logger.error(
-                        "Forking for beams {} could not be started. Continuing to next set of beams".format(
+                        "Forking for beams {} could not be started. Removing them from injection_beam order.".format(
                             new_beam_nos
                         )
                     )
+                    for new_beam_no in new_beam_nos:
+                        self.injection_beam_order.remove(new_beam_no)
+                    self.logger.info('Continuing to next set of beams.')
                     continue
 
             self.logger.debug(
@@ -255,6 +258,8 @@ class InjectionDriver(object):
             self.wait_for_all_injection_handlers()
             self.update_injections_file()
             self.logger.debug("All injection handlers to finish injecting")
+            self.logger.debug("Waiting for injection_future_time")
+            sleep(self.injection_future_time+10)
             self.injection_handlers = []
 
         # finished with these injection handlers.
@@ -474,25 +479,36 @@ class InjectionDriver(object):
         Beamlist should have only the first of each 4 beams. 
         """
 
-        node_beams_to_remove = []
+        node_beams_to_remove = [3000, 3001, 3002, 3003,
+                                3248, 3249, 3250, 3251,
+                                3252, 3253, 3254, 3255]
 
         for node_beam_no in node_beam_list:
             empty_beams = 0
 
             for beam in range(node_beam_no, node_beam_no + 4):
-                if len(self.read_frbs_for_beam(beam)) == 0:
+                frbs = self.read_frbs_for_beam(beam)
+                if len(frbs) > 0:
+                    n_frbs_to_inject = np.count_nonzero(np.logical_and(frbs['to_inject'], np.logical_not(frbs['injected'])))
+                else:
+                    n_frbs_to_inject = 0
+
+                if n_frbs_to_inject == 0:
                     empty_beams += 1
 
             if empty_beams == self.num_beams:
                 node_beams_to_remove.append(node_beam_no)
 
         for node_beam_no in node_beams_to_remove:
-            node_beam_list.remove(node_beam_no)
-            self.logger.info(
-                "Removed beam no {:04d} and 3 after it since they have no injections".format(
-                    node_beam_no
+            try:
+                node_beam_list.remove(node_beam_no)
+                self.logger.info(
+                    "Removed beam no {:04d} and 3 after it since they have no injections".format(
+                        node_beam_no
+                    )
                 )
-            )
+            except Exception as e:
+                self.logger.info("Couldn't remove beam_no {:04d} since it doesn't exist in the list".format(node_beam_no))
 
         return node_beam_list
 
@@ -572,10 +588,12 @@ class InjectionDriver(object):
         n_injected = 0
         
         for key in self.fh['injection_frbs_by_beam'].keys():
-            n_frbs+= len(self.fh['injection_frbs_by_beam'][key])
-            n_to_inject+= np.count_nonzero(self.fh['injection_frbs_by_beam'][key]['to_inject'])
-            n_to_be_injected+= np.count_nonzero(np.logical_and(self.fh['injection_frbs_by_beam'][key]['to_inject'], np.logical_not(self.fh['injection_frbs_by_beam'][key]['injected'])))
-            n_injected+= np.count_nonzero(self.fh['injection_frbs_by_beam'][key]['injected']) 
+            if self.fh['injection_frbs_by_beam'][key] is not None and\
+               len(self.fh['injection_frbs_by_beam'][key]) >0:
+                n_frbs+= len(self.fh['injection_frbs_by_beam'][key])
+                n_to_inject+= np.count_nonzero(self.fh['injection_frbs_by_beam'][key]['to_inject'])
+                n_to_be_injected+= np.count_nonzero(np.logical_and(self.fh['injection_frbs_by_beam'][key]['to_inject'], np.logical_not(self.fh['injection_frbs_by_beam'][key]['injected'])))
+                n_injected+= np.count_nonzero(self.fh['injection_frbs_by_beam'][key]['injected']) 
 
         return n_frbs, n_to_inject, n_to_be_injected, n_injected
 

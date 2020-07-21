@@ -90,7 +90,7 @@ class InjectionHandler(object):
 
         self.logger.info("Finished injecting")
         self.run = False  # if it comes out of the loop after finishing the list
-        return
+
 
     def inject_frb(self):
         """
@@ -101,7 +101,7 @@ class InjectionHandler(object):
         injection_payload = copy.copy(DEFAULT_INJ_DICT)
         injection_payload["injection_program"] = self.injection_program_name
         injection_payload["beam_no"] = int(self.beam_no)
-        injection_payload["injection_program_id"] = int(self.current_idx)
+        injection_payload["injection_program_id"] = int(current_frb['injection_program_id'])
         injection_payload["beam_x"] = float(current_frb["beam_x"])
         injection_payload["beam_y"] = float(current_frb["beam_y"])
         injection_payload["dm"] = float(current_frb["dm"])
@@ -123,7 +123,7 @@ class InjectionHandler(object):
                 )
             )
             try:
-                r = requests.post(self.url + self.endpoint, json=injection_payload)
+                r = requests.post(self.url + self.endpoint, json=injection_payload, timeout=20)
             except Exception as e:
                 self.logger.warning(
                     "Could not inject at all! Got exception {}".format(e)
@@ -155,6 +155,7 @@ class InjectionHandler(object):
 
         else:
             self.logger.info("DRY_RUN: Injected event {}".format(self.current_idx))
+            return "dry_run"
 
     def pause_injections(self):
         self.logger.info("Pausing injections")
