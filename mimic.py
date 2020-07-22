@@ -97,7 +97,7 @@ CHIME_nt = 1024
 ###################
 
 
-async def async_post(url, json_dict=None):
+async def async_post(url, json_dict=None, timeout=60):
     """
     An asynchronous function to send a request to the simpulse container
     or frb-master, await a response, and allow the application in the meantime
@@ -110,14 +110,15 @@ async def async_post(url, json_dict=None):
         The destination url used to make the request
     json : dict
         The dictionary for the post to either the simpulse container or frb-master
-
+    timeout : float
+        Timeout in seconds for the request.
     OUTPUT: 
     ------- 
     
     resp : response object
         The API response from the request
     """
-    response = requests.post(url, json=json_dict)
+    response = requests.post(url, json=json_dict, timeout=timeout)
     return response
 
 
@@ -340,64 +341,72 @@ async def generate_pulse(request):
     simpulse_url = "http://{}:{}/inject-pulse".format(
         MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
     )
-    resp = await async_post(simpulse_url, json_dict=pulse_pars)
-    log.info("response status: {}".format(resp.status_code))
 
-    if resp.status_code == 200:
-        log.info("Injection successful! Inserting to database...")
-        # Set frb-master dictionary
-        injection_dict = {
-            "timeout_sec": pulse_pars["timeout_sec"],
-            "injection_time": pulse_pars["injection_time"],
-            "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
-            "pulse_width_ms": pulse_pars["pulse_width_ms"],
-            "dm": pulse_pars["dm"],
-            "bandwidth": 0,
-            "beams": [pulse_pars["beam_no"]],
-            "fluence_jy_ms": pulse_pars["fluence_jy_ms"],
-            "ra": pulse_pars["ra"],
-            "dec": pulse_pars["dec"],
-            "injection_program": pulse_pars["injection_program"],
-            "injection_program_id": pulse_pars["injection_program_id"],
-            "extra_injection_parameters": {
-                "tau_1_ghz_ms": pulse_pars["tau_1_ghz_ms"],
-                "spectral_index": pulse_pars["spindex"],
-                "spectral_running": pulse_pars["running"],
-                "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
-                "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
-                "t_expected": pulse_pars["t_expected"],
-                "beam_x": pulse_pars["beam_x"],
-                "beam_y": pulse_pars["beam_y"],
-                "apply_fluence_pipeline_calibration": pulse_pars[
-                    "apply_fluence_pipeline_calibration"
-                ],
-                "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
-                "use_ra_dec": pulse_pars["use_ra_dec"],
-                "use_manual_xy": pulse_pars["use_manual_xy"],
-                "sample_beam": pulse_pars["sample_beam"],
-                "apply_beam_model": pulse_pars["apply_beam_model"],
-                "use_empirical_spectral_model": pulse_pars[
-                    "use_empirical_spectral_model"
-                ],
-                "use_gaussian_spectral_model": pulse_pars[
-                    "use_gaussian_spectral_model"
-                ],
-                "snr_radiometer": pulse_pars["snr_radiometer"],
-                "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
-            },
-        }
-        # Remove the frb_master_url that's used for the simpulse container
-        frb_master_base_url = pulse_pars.pop("frb_master_base_url")
-        frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
-        log.info("frb_master_url: {}".format(frb_master_url))
-        resp = await async_post(frb_master_url, json_dict=injection_dict)
-        uuid = resp.json()["uuid"]
-        log.info("Inserted injection into the database with uuid {}".format(uuid))
-        return json(uuid)
-    else:
-        log.info("Something went wrong...")
+    try:
+        resp = await async_post(simpulse_url, json_dict=pulse_pars)
+        log.info("response status: {}".format(resp.status_code))
+    
+        if resp.status_code == 200:
+            log.info("Injection successful! Inserting to database...")
+            # Set frb-master dictionary
+            injection_dict = {
+                "timeout_sec": pulse_pars["timeout_sec"],
+                "injection_time": pulse_pars["injection_time"],
+                "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
+                "pulse_width_ms": pulse_pars["pulse_width_ms"],
+                "dm": pulse_pars["dm"],
+                "bandwidth": 0,
+                "beams": [pulse_pars["beam_no"]],
+                "fluence_jy_ms": pulse_pars["fluence_jy_ms"],
+                "ra": pulse_pars["ra"],
+                "dec": pulse_pars["dec"],
+                "injection_program": pulse_pars["injection_program"],
+                "injection_program_id": pulse_pars["injection_program_id"],
+                "extra_injection_parameters": {
+                    "tau_1_ghz_ms": pulse_pars["tau_1_ghz_ms"],
+                    "spectral_index": pulse_pars["spindex"],
+                    "spectral_running": pulse_pars["running"],
+                    "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
+                    "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
+                    "t_expected": pulse_pars["t_expected"],
+                    "beam_x": pulse_pars["beam_x"],
+                    "beam_y": pulse_pars["beam_y"],
+                    "apply_fluence_pipeline_calibration": pulse_pars[
+                        "apply_fluence_pipeline_calibration"
+                    ],
+                    "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
+                    "use_ra_dec": pulse_pars["use_ra_dec"],
+                    "use_manual_xy": pulse_pars["use_manual_xy"],
+                    "sample_beam": pulse_pars["sample_beam"],
+                    "apply_beam_model": pulse_pars["apply_beam_model"],
+                    "use_empirical_spectral_model": pulse_pars[
+                        "use_empirical_spectral_model"
+                    ],
+                    "use_gaussian_spectral_model": pulse_pars[
+                        "use_gaussian_spectral_model"
+                    ],
+                    "snr_radiometer": pulse_pars["snr_radiometer"],
+                    "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
+                },
+            }
+            # Remove the frb_master_url that's used for the simpulse container
+            frb_master_base_url = pulse_pars.pop("frb_master_base_url")
+            frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
+            log.info("frb_master_url: {}".format(frb_master_url))
+            try:
+                resp = await async_post(frb_master_url, json_dict=injection_dict)
+                uuid = resp.json()["uuid"]
+                log.info("Inserted injection into the database with uuid {}".format(uuid))
+                return json(uuid)
+            except Exception as e:
+                log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}".format(injection_dict))
+        else:
+            log.error("Got simpulse response {}".format(resp.status_code))
+            return json(False)
+
+    except Exception as e:
+        log.error("Could not inject {} {}".format(pulse_pars["injection_program"], pulse_pars["injection_program_id"]))
         return json(False)
-
 
 @app.route("/driver/initialize", methods=["POST"], strict_slashes=True)
 @doc.summary(
