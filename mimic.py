@@ -97,7 +97,7 @@ CHIME_nt = 1024
 ###################
 
 
-async def async_post(url, json_dict=None, timeout=60):
+async def async_post(url, json_dict=None, timeout=30):
     """
     An asynchronous function to send a request to the simpulse container
     or frb-master, await a response, and allow the application in the meantime
@@ -343,10 +343,10 @@ async def generate_pulse(request):
     )
 
     try:
-        resp = await async_post(simpulse_url, json_dict=pulse_pars)
-        log.info("response status: {}".format(resp.status_code))
+        resp_simpulse = await async_post(simpulse_url, json_dict=pulse_pars)
+        log.info("response status: {}".format(resp_simpulse.status_code))
     
-        if resp.status_code == 200:
+        if resp_simpulse.status_code == 200:
             log.info("Injection successful! Inserting to database...")
             # Set frb-master dictionary
             injection_dict = {
@@ -392,16 +392,22 @@ async def generate_pulse(request):
             # Remove the frb_master_url that's used for the simpulse container
             frb_master_base_url = pulse_pars.pop("frb_master_base_url")
             frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
-            log.info("frb_master_url: {}".format(frb_master_url))
+            log.debug("frb_master_url: {}".format(frb_master_url))
+            log.debug("Got response {}".format(resp_simpulse.text))
+
             try:
-                resp = await async_post(frb_master_url, json_dict=injection_dict)
-                uuid = resp.json()["uuid"]
+                resp_frbmaster = await async_post(frb_master_url, json_dict=injection_dict)
+                log.debug('Got FRB Master response: {}'.format(resp_frbmaster.text))
+                
+                uuid = resp_frbmaster.json()["uuid"]
                 log.info("Inserted injection into the database with uuid {}".format(uuid))
                 return json(uuid)
+                    
             except Exception as e:
-                log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}".format(injection_dict))
+                log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text))
+                return json(False)
         else:
-            log.error("Got simpulse response {}".format(resp.status_code))
+            log.error("Got simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text))
             return json(False)
 
     except Exception as e:

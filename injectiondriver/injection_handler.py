@@ -123,39 +123,44 @@ class InjectionHandler(object):
                 )
             )
             try:
-                r = requests.post(self.url + self.endpoint, json=injection_payload, timeout=20)
+                r = requests.post(self.url + self.endpoint, json=injection_payload, timeout=35)
+                # set to 5 seconds longer than the timeout for mimic's internal calls.
+
+                if r.status_code == 200:
+                    self.logger.info("Injected event {}".format(self.current_idx))
+                    self.frbs[self.current_idx]["injected"] = True
+                else:
+                    self.logger.warning(
+                        "Could not successfully inject. This is the HTTP response I got {} {}".format(
+                            r.status_code, r.text
+                        )
+                    )
+                    uuid = None
+    
+                try:
+                    uuid = r.json()
+                    self.logger.info(
+                        "Successfully injected event {} with uuid {}".format(
+                            self.current_idx, uuid
+                        )
+                    )
+                except Exception as e:
+                    uuid = None
+                    self.logger.warning(
+                        "Could not JSONDecode (). Got following error: {}".format(e)
+                    )
+    
             except Exception as e:
                 self.logger.warning(
                     "Could not inject at all! Got exception {}".format(e)
                 )
-
-            if r.status_code == 200:
-                self.logger.info("Injected event {}".format(self.current_idx))
-                self.frbs[self.current_idx]["injected"] = True
-            else:
-                self.logger.warning(
-                    "Could not successfully inject. This is the HTTP response I got {} {}".format(
-                        r.status_code, r.text
-                    )
-                )
-
-            try:
-                uuid = r.json()
-                self.logger.info(
-                    "Successfully injected event {} with uuid {}".format(
-                        self.current_idx, uuid
-                    )
-                )
-            except Exception as e:
                 uuid = None
-                self.logger.warning(
-                    "Could not JSONDecode (). Got following error: {}".format(e)
-                )
-            return uuid
 
         else:
             self.logger.info("DRY_RUN: Injected event {}".format(self.current_idx))
-            return "dry_run"
+            uuid = "dry_run"
+
+        return uuid
 
     def pause_injections(self):
         self.logger.info("Pausing injections")
