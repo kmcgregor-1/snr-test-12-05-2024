@@ -34,6 +34,7 @@ class InjectionDriver(object):
         injection_wait_time,
         injection_future_time,
         dry_run=False,
+        dm_spacing=True,
     ):
 
         self.filename = filename
@@ -57,6 +58,7 @@ class InjectionDriver(object):
         self.injection_wait_time = injection_wait_time
         self.injection_future_time = injection_future_time
         self.dry_run = dry_run
+        self.dm_spacing = dm_spacing
 
         # setup an empty list for InjectionHandlers
         self.injection_handlers = []
@@ -389,6 +391,7 @@ class InjectionDriver(object):
                 self.injection_wait_time,
                 self.injection_future_time,
                 self.dry_run,
+                self.dm_spacing,
             )
         )
         self.logger.info("Added injection handler for beam {:04d}".format(beam_no))

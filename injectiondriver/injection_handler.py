@@ -34,6 +34,7 @@ class InjectionHandler(object):
         injection_wait_time,
         injection_future_time,
         dry_run=False,
+        dm_spacing=True,
     ):
 
         self.beam_no = beam_no
@@ -51,6 +52,7 @@ class InjectionHandler(object):
         self.injection_wait_time = injection_wait_time
         self.injection_future_time = injection_future_time
         self.dry_run = dry_run
+        self.dm_spacing = dm_spacing
 
         self.logger = logging.getLogger(
             name="InjectionHandler_{:04d}".format(self.beam_no)
@@ -80,11 +82,14 @@ class InjectionHandler(object):
                     else:
                         self.logger.warning('UUID was None. Issue in injecting.')
 
+                    self.logger.info("Injection Call Time: {}".format(time()-t0))
                     # Sleep, but account for the time required by the self.inject_frb call.
-                    sleep(max(0,
-                              delay_from_dm(self.frbs[self.current_idx]['dm'])
-                              + self.injection_wait_time 
-                              - (time()-t0)))
+                    if self.dm_spacing:
+                        sleep(max(0,
+                                  delay_from_dm(self.frbs[self.current_idx]['dm'])
+                                  + self.injection_wait_time - (time()-t0)))
+                    else:
+                        sleep(max(0, self.injection_wait_time - (time()-t0)))
  
                 self.current_idx += 1
 
