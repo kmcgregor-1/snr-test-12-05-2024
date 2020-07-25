@@ -4,6 +4,7 @@ import signal
 import threading
 import numpy as np
 import logging
+from os import path
 from datetime import datetime as dt
 from time import sleep
 
@@ -25,7 +26,7 @@ class InjectionDriver(object):
 
     def initialize(
         self,
-        filename,
+        filepath,
         mimic_url,
         frbmaster_url,
         injection_endpoint,
@@ -37,15 +38,17 @@ class InjectionDriver(object):
         dm_spacing=True,
     ):
 
-        self.filename = filename
+        self.filepath = filepath
 
         try:
-            self.fh = h5py.File(self.filename, "r+")
-            self.logger.info("Opened file {}".format(self.filename))
+            self.fh = h5py.File(self.filepath, "r+")
+            self.logger.info("Opened file {}".format(self.filepath))
         except Exception as e:
-            self.logger.error("Could not open file {}. Got error {}. Exiting".format(self.filename, e))
+            self.logger.error("Could not open file {}. Got error {}. Exiting".format(self.filepath, e))
             self.init=False
             return
+
+        self.filename = path.basename(self.filepath)
 
         self.num_beams = 4  # fixed for now.
 
