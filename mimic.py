@@ -405,14 +405,14 @@ async def generate_pulse(request):
                     
             except Exception as e:
                 log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text))
-                return json(False)
+                raise ServerError("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text), status_code=500)
         else:
             log.error("Got simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text))
-            return json(False)
+            raise ServerError("Got error in simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text), status_code=500)
 
     except Exception as e:
         log.error("Could not inject {} {}".format(pulse_pars["injection_program"], pulse_pars["injection_program_id"]))
-        return json(False)
+        raise ServerError("Could not inject to simpulse", status_code=500)
 
 @app.route("/driver/initialize", methods=["POST"], strict_slashes=True)
 @doc.summary(

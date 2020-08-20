@@ -134,6 +134,20 @@ class InjectionHandler(object):
                 if r.status_code == 200:
                     self.logger.info("Injected event {}".format(self.current_idx))
                     self.frbs[self.current_idx]["injected"] = True
+
+                    try:
+                        uuid = r.json()
+                        self.logger.info(
+                            "Successfully injected event {} with uuid {}".format(
+                                self.current_idx, uuid
+                            )
+                        )
+                        
+                    except Exception as e:
+                        uuid = None
+                        self.logger.warning(
+                            "Could not JSONDecode (). Got following error: {}".format(e)
+                        )
                 else:
                     self.logger.warning(
                         "Could not successfully inject. This is the HTTP response I got {} {}".format(
@@ -141,20 +155,7 @@ class InjectionHandler(object):
                         )
                     )
                     uuid = None
-    
-                try:
-                    uuid = r.json()
-                    self.logger.info(
-                        "Successfully injected event {} with uuid {}".format(
-                            self.current_idx, uuid
-                        )
-                    )
-                except Exception as e:
-                    uuid = None
-                    self.logger.warning(
-                        "Could not JSONDecode (). Got following error: {}".format(e)
-                    )
-    
+        
             except Exception as e:
                 self.logger.warning(
                     "Could not inject at all! Got exception {}".format(e)

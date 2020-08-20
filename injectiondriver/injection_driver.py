@@ -188,6 +188,9 @@ class InjectionDriver(object):
                             new_beam_nos
                         )
                     )
+                    # also issue stop commands 
+                    for new_beam_no in new_beam_nos:
+                        self.stop_beam(new_beam_no)
                     for new_beam_no in new_beam_nos:
                         self.injection_beam_order.remove(new_beam_no)
                     self.logger.info('Continuing to next set of beams.')
@@ -462,17 +465,21 @@ class InjectionDriver(object):
 
         # make sure that the last beam of eno1 is not on the same node as the
         # first beam of eno2.
-        while np.abs(eno2_beams[0] - eno1_beams[-1]) <= 4:
-            self.logger.debug(
-                "Shuffling eno2. eno2_beams[0] = {}, eno1_beams[-1] = {}".format(
-                    eno2_beams[0], eno1_beams[-1]
+        if len(eno1_beams)>0 and len(eno2_beams)>0:
+            while np.abs(eno2_beams[0] - eno1_beams[-1]) <= 4:
+                self.logger.debug(
+                    "Shuffling eno2. eno2_beams[0] = {}, eno1_beams[-1] = {}".format(
+                        eno2_beams[0], eno1_beams[-1]
+                    )
                 )
-            )
-            np.random.shuffle(eno2_beams)
+                np.random.shuffle(eno2_beams)
+        else:
+            self.logger.debug("Length of eno1 beams: {}, Length of eno2 beams: {}".format(len(eno1_beams), len(eno2_beams)))
 
         full_list = list(np.concatenate([eno1_beams, eno2_beams]))
         self.injection_beam_order = []
         for beam_no in full_list:
+            beam_no = int(beam_no)
             self.injection_beam_order.extend(
                 [beam_no, beam_no + 1, beam_no + 2, beam_no + 3]
             )
@@ -486,6 +493,8 @@ class InjectionDriver(object):
         """
 
         node_beams_to_remove = [3000, 3001, 3002, 3003,
+                                3208, 3209, 3210, 3211,
+                                3212, 3213, 3214, 3215,
                                 3248, 3249, 3250, 3251,
                                 3252, 3253, 3254, 3255]
 
