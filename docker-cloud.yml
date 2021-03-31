@@ -33,7 +33,7 @@ services:
     ports:
       - "8220:8220"
     volumes:
-      - frb-archiver:/frb-archiver
+      - intensity-data:/intensity-data
     command: python /mimic/mimic.py
     networks:
       overlay_network:
@@ -65,7 +65,7 @@ services:
     ports:
       - "8221:8221"
     volumes:
-      - frb-archiver:/frb-archiver
+      - intensity-data:/intensity-data
     command: python /simpulse/simpulse_app.py
     networks:
       overlay_network:
@@ -80,9 +80,9 @@ networks:
 
 # Mount the frb-archiver over NFS
 volumes:
-  frb-archiver:
+  intensity-data:
     driver: local
     driver_opts:
       type: nfs
       o: nfsvers=4.0,noatime,nodiratime,soft,addr=10.5.2.21,rw
-      device: ":/zfsPool0/"
+      device: ":/zfsPool0/chime/intensity"

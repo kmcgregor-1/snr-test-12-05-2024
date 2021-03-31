@@ -66,7 +66,7 @@ MIMIC_CONFIG = {
     "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
     "hdf5_file_location": environ.get(
-        "HDF5_FILE_LOCATION", default="/frb-archiver/injection_hdf5_files"
+        "HDF5_FILE_LOCATION", default="/intensity-data/injection_hdf5_files"
     ),
 }
 
@@ -112,9 +112,9 @@ async def async_post(url, json_dict=None, timeout=30):
         The dictionary for the post to either the simpulse container or frb-master
     timeout : float
         Timeout in seconds for the request.
-    OUTPUT: 
-    ------- 
-    
+    OUTPUT:
+    -------
+
     resp : response object
         The API response from the request
     """
@@ -345,7 +345,7 @@ async def generate_pulse(request):
     try:
         resp_simpulse = await async_post(simpulse_url, json_dict=pulse_pars)
         log.info("response status: {}".format(resp_simpulse.status_code))
-    
+
         if resp_simpulse.status_code == 200:
             log.info("Injection successful! Inserting to database...")
             # Set frb-master dictionary
@@ -398,11 +398,11 @@ async def generate_pulse(request):
             try:
                 resp_frbmaster = await async_post(frb_master_url, json_dict=injection_dict)
                 log.debug('Got FRB Master response: {}'.format(resp_frbmaster.text))
-                
+
                 uuid = resp_frbmaster.json()["uuid"]
                 log.info("Inserted injection into the database with uuid {}".format(uuid))
                 return json(uuid)
-                    
+
             except Exception as e:
                 log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text))
                 raise ServerError("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text), status_code=500)
@@ -444,7 +444,7 @@ async def initialize_driver(app, request):
             MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
         )
         injection_endpoint = "/generate-pulse"
-        
+
         log.info("Initializing the injection driver...")
         app.injd.initialize(
             hdf5_file_path,

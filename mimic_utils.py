@@ -89,7 +89,7 @@ def gaussian(nfreq, f_c, f_low, f_hi, fwhm):
 
     INPUT:
     ------
-    
+
     nfreq : int
         The number of frequency channels in the pulse
     f_c : float
@@ -100,7 +100,7 @@ def gaussian(nfreq, f_c, f_low, f_hi, fwhm):
         The highest frequency (in MHz) of the pulse (eg: 800 MHz for CHIME)
     fwhm : float
         The full width at half-maximum for the Gaussian envelope (in MHz)
-    
+
     OUTPUT:
     -------
 
@@ -238,7 +238,7 @@ def beam_sampler(beam_number, freqs):
 
     OUTPUT:
     -------
-    
+
     sensitivities : numpy array
         The array of sensitivities for the given beam_number and frequencies
     """
@@ -293,23 +293,23 @@ def get_frame0_time(url="http://carillon.chime:54321/get-frame0-time"):
 
 
 def timestamp2fpga(time, frame0_ctime):
-    """ 
-    Returns the fpga frame number for a given timestamp and frame0 ctime. 
-  
-    INPUT: 
-    ------ 
-  
-    time : datetime 
-        The timestamp to turn to an FPGA frame number 
-  
-    frame0_ctime : datetime 
-        The frame0 ctime with which to correct the timestamp 
-  
-    OUTPUT: 
-    ------- 
-  
-    fpga_time : int 
-        The FPGA number corresponding to `time` 
+    """
+    Returns the fpga frame number for a given timestamp and frame0 ctime.
+
+    INPUT:
+    ------
+
+    time : datetime
+        The timestamp to turn to an FPGA frame number
+
+    frame0_ctime : datetime
+        The frame0 ctime with which to correct the timestamp
+
+    OUTPUT:
+    -------
+
+    fpga_time : int
+        The FPGA number corresponding to `time`
     """
     fpga_time = int((time - frame0_ctime).astype(int) / 2.56)
     return fpga_time
@@ -343,7 +343,7 @@ def get_bonsai_variances(beam_no, master):
 # ---------------------
 
 
-haslam_path = "/frb-archiver/haslam_map/haslam408_ds_Remazeilles2014.fits"
+haslam_path = "/intensity-data/processed/haslam_map/haslam408_ds_Remazeilles2014.fits"
 haslam_lb = hp.read_map(haslam_path, dtype=float)
 haslam = hp.Rotator(coord=["G", "C"]).rotate_map_pixel(
     haslam_lb
@@ -356,17 +356,17 @@ def get_sky_temp(ra, dec):
     Takes the destriped Haslam map available on the frb-archiver and calculates
     the sky temperature at a given ra/dec
 
-    INPUT: 
-    ------ 
-  
+    INPUT:
+    ------
+
     ra : float
         The right ascension of the sky coordinate to obtain the sky temperature
     dec : float
         The declination of the sky coordinate to obtain the sky temperature
 
-    OUTPUT: 
-    ------- 
-  
+    OUTPUT:
+    -------
+
     t_sky : float
         The sky temperature (in Kelvin) of the chosen sky location at (ra, dec)
     """
@@ -381,9 +381,9 @@ def fluence_to_snr_radiometer(fluence_jy_ms, width, ra, dec):
     expected for the burst using the radiometer equation. Some representative
     values for the system temperature and gain are taken.
 
-    INPUT: 
-    ------ 
-  
+    INPUT:
+    ------
+
     fluence_jy_ms : float
         The input fluence of the simulated burst in Jy ms
     width : float
@@ -393,9 +393,9 @@ def fluence_to_snr_radiometer(fluence_jy_ms, width, ra, dec):
     dec : float
         The declination of the sky coordinate to obtain the sky temperature
 
-    OUTPUT: 
-    ------- 
-  
+    OUTPUT:
+    -------
+
     snr : float
         The estimated resulting SNR using the radiometer equation
     """
@@ -424,15 +424,15 @@ def get_beam_centre(beam_no):
     """
     Get the centre of the beam at the clamping frequency using the beam model
 
-    INPUT: 
-    ------ 
-  
+    INPUT:
+    ------
+
     beam_no : int
         The beam number to calculate the beam centre for
 
-    OUTPUT: 
-    ------- 
-  
+    OUTPUT:
+    -------
+
     beam_x : float
         The x coordinate of the beam centre at the clamping frequency
     beam_y : float
@@ -446,17 +446,17 @@ def get_beam_centre_skycoords(beam_no, t_inj):
     """
     Get the centre of the beam at the clamping frequency using the beam model
 
-    INPUT: 
-    ------ 
-  
+    INPUT:
+    ------
+
     beam_no : int
         The beam number to calculate the beam centre for
     t_inj : datetime
         The time of injection for the burst which the beam model is being calculated
 
-    OUTPUT: 
-    ------- 
-  
+    OUTPUT:
+    -------
+
     ra : float
         The ra of the beam centre at the clamping frequency
     dec : float
