@@ -8,7 +8,7 @@ import logging
 import requests
 
 # Environment variables
-from os import environ
+from os import environ, path
 
 # numpy
 import numpy as np
@@ -37,6 +37,10 @@ from ch_frb_l1.rpc_client import RpcClient
 # Utilities for mimic API
 from mimic_utils import *
 
+# The injection driver for use in the API
+from injectiondriver.injection_driver import InjectionDriver
+#global injd
+
 # Logging Config
 LOGGING_CONFIG = {}
 logging_format = "[%(asctime)s] %(process)d-%(levelname)s "
@@ -44,7 +48,7 @@ logging_format += "%(module)s::%(funcName)s():l%(lineno)d: "
 logging_format += "%(message)s"
 
 # Configure Logging
-logging.basicConfig(format=logging_format, level=logging.DEBUG)
+logging.basicConfig(filename="mimic.log", format=logging_format, level=logging.DEBUG)
 log = logging.getLogger()
 
 # Create the mimic app
@@ -61,6 +65,9 @@ MIMIC_CONFIG = {
     "simpulse_port": environ.get("SIMPULSE_PORT", default="8221"),
     "frb_master_host": environ.get("FRB_MASTER_HOST", default="0.0.0.0"),
     "frb_master_port": environ.get("FRB_MASTER_PORT", default="8001"),
+    "hdf5_file_location": environ.get(
+        "HDF5_FILE_LOCATION", default="/intensity-data/injection_hdf5_files"
+    ),
 }
 
 master = frb_master.FRBMaster(
@@ -89,8 +96,8 @@ CHIME_nt = 1024
 # ASYNC FUNCTIONS #
 ###################
 
-    
-async def async_post(url, json_dict=None):
+
+async def async_post(url, json_dict=None, timeout=30):
     """
     An asynchronous function to send a request to the simpulse container
     or frb-master, await a response, and allow the application in the meantime
@@ -103,14 +110,15 @@ async def async_post(url, json_dict=None):
         The destination url used to make the request
     json : dict
         The dictionary for the post to either the simpulse container or frb-master
+    timeout : float
+        Timeout in seconds for the request.
+    OUTPUT:
+    -------
 
-    OUTPUT: 
-    ------- 
-    
     resp : response object
         The API response from the request
     """
-    response = await requests.post(url, json=json_dict)
+    response = requests.post(url, json=json_dict, timeout=timeout)
     return response
 
 
@@ -123,8 +131,8 @@ async def async_post(url, json_dict=None):
 # the server process begins
 @app.listener("before_server_start")
 async def setup(app, loop):
-    pass
-
+    app.injd = InjectionDriver()
+    app.injd.logger.debug("Successfully created InjectionDriver")
 
 @app.listener("after_server_start")
 async def notify_server_started(app, loop):
@@ -133,7 +141,9 @@ async def notify_server_started(app, loop):
 
 # Route for generating a pulse
 @app.route("/generate-pulse", methods=["POST"], strict_slashes=True)
-@doc.summary("Generate an array of intensities using simpulse")
+@doc.summary(
+    "Generate an array of intensities to inject into the CHIME/FRB datastream using simpulse"
+)
 @doc.consumes(models.FRBInjections, location="body")
 async def generate_pulse(request):
     log.info("Beginning generate-pulse routine...")
@@ -181,7 +191,7 @@ async def generate_pulse(request):
     spectral_model = np.ones(CHIME_nfreq)
     beam_model = np.ones(CHIME_nfreq)
     pulse_width_ms = pulse_pars["pulse_width_ms"]
-    fluence = pulse_pars["fluence"]
+    fluence_jy_ms = pulse_pars["fluence_jy_ms"]
     gaussian_central_freq = pulse_pars["gaussian_central_freq"]
     gaussian_fwhm = pulse_pars["gaussian_fwhm"]
     running = pulse_pars["running"]
@@ -196,10 +206,11 @@ async def generate_pulse(request):
     apply_beam_model = pulse_pars["apply_beam_model"]
     use_ra_dec = pulse_pars["use_ra_dec"]
     use_manual_xy = pulse_pars["use_manual_xy"]
+    use_empirical_spectral_model = pulse_pars["use_empirical_spectral_model"]
+    use_gaussian_spectral_model = pulse_pars["use_gaussian_spectral_model"]
 
     # If gaussian parameters are given, and not using the empirical model
-    using_empirical_model = spindex or running
-    if gaussian_central_freq and gaussian_fwhm and not using_empirical_model:
+    if use_gaussian_spectral_model and not use_empirical_spectral_model:
         # Modulate the frequency spectrum by a gaussian profile
         log.info("Generating spectral gaussian profile...")
         gaussian_modulation = gaussian(
@@ -211,7 +222,7 @@ async def generate_pulse(request):
         )
         spectral_model = spectral_model * gaussian_modulation
     # Apply empirical model if using that model instead
-    elif using_empirical_model:
+    elif use_empirical_spectral_model:
         log.info(
             "Generating a spectral profile using the empirical model with spectral running..."
         )
@@ -228,7 +239,7 @@ async def generate_pulse(request):
     # spectrum once again. Note a decision is made here as to how exactly to
     # obtain the beam model position: either using ra/dec, using manual x/y, or
     # sampling within the beam width
-    
+
     # Base condition: should the beam model be applied?
     if apply_beam_model:
         # Secondary conditions: will we be using ra/dec to apply the beam model,
@@ -240,11 +251,15 @@ async def generate_pulse(request):
                 ra, dec, t_injection, beam_no, freqs
             )
         elif not use_ra_dec and not sample_beam:
-            log.info("Retrieving the sensitivity from the beam model using manual x/y...")
+            log.info(
+                "Retrieving the sensitivity from the beam model using manual x/y..."
+            )
             freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
             if not use_manual_xy:
                 beam_x, beam_y = get_beam_centre(beam_no)
-            beam_model = get_beam_sensitivities_beamcoords(beam_x, beam_y, beam_no, freqs)
+            beam_model = get_beam_sensitivities_beamcoords(
+                beam_x, beam_y, beam_no, freqs
+            )
         elif sample_beam:
             log.info(
                 "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
@@ -252,9 +267,7 @@ async def generate_pulse(request):
             freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
             beam_model = beam_sampler(beam_no, freqs)
     else:
-        log.info(
-            "apply_beam_model = False, not applying beam model, continuing..."
-        )
+        log.info("apply_beam_model = False, not applying beam model, continuing...")
 
     # Apply calibration factor chosen
     # Note there is an L1 prescaling which happens to real data coming
@@ -273,10 +286,17 @@ async def generate_pulse(request):
         # applied here, as that number has been multiplied into the baseband data),
         # and they can be found in his presentation from a CHIME/FRB general
         # call on 2020-04-03 (just search the date on the CHIME google drive)
-        calibration_factor = 1024 ** 2 * 2 * 128 / 32 / 0.806745 / 400  # BF/Jy
+        calibration_factor = (
+            (1024.0 ** 2.0)
+            * 2.0
+            * 128.0
+            * (1.0 / 32.0)
+            * (1.0 / 0.806745)
+            * (1.0 / 400.0)
+        )  # BF/Jy
         log.info(
-            "Input BF s fluence: {}".format(
-                fluence * calibration_factor * l1_prescaling
+            "Input BF ms fluence: {}".format(
+                fluence_jy_ms * calibration_factor * l1_prescaling
             )
         )
         spectral_model = spectral_model * calibration_factor * l1_prescaling
@@ -290,79 +310,115 @@ async def generate_pulse(request):
     pulse_pars["beam_model"] = beam_model.tolist()
 
     # Check that the spectral model sums to ~16384, which it should if the intrinsic
-    # spectrum conserves fluence
+    # spectrum conserves fluence. Also check mean beam model sensitivity.
     should_be_16384 = np.sum(spectral_model) / (calibration_factor * l1_prescaling)
-    log.info("Sum of the spectral modulation list: {}".format(should_be_16384))
+    log.info(
+        "Sum of the spectral modulation list divided by calibration factors (should be 16384): {}".format(
+            should_be_16384
+        )
+    )
+    log.info("Band averaged beam model sensitivity: {}".format(np.mean(beam_model)))
 
     # Use the radiometer equation to determine what the SNR for the given fluence
     # and width should be
     if not use_ra_dec:
-        ra, dec = get_beam_centre_skycoords(beam_no, t_injection) 
-    pulse_pars["snr_radiometer"] = fluence_to_snr_radiometer(
-        fluence,
-        pulse_width_ms,
-        ra,
-        dec
-    ) 
+        ra, dec = get_beam_centre_skycoords(beam_no, t_injection)
+
+    # Note the radiometer equation here uses a rough estimate for the gain,
+    # scales the sky temperature to 600 MHz, and is scaled by the mean of
+    # the beam model sensitivities
+    band_averaged_sensitivity = np.mean(beam_model)
+    pulse_pars["snr_radiometer"] = (
+        fluence_to_snr_radiometer(fluence_jy_ms, pulse_width_ms, ra, dec)
+        * band_averaged_sensitivity
+    )
+
+    # Keep a helpful extra parameter of band averaged beam model sensitivity
+    pulse_pars["band_averaged_sensitivity"] = band_averaged_sensitivity
 
     # Make a request to the set of simpulse containers running on the cluster
     # as a part of the injections stack to inject a pulse
     simpulse_url = "http://{}:{}/inject-pulse".format(
         MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
     )
-    resp = async_post(simpulse_url, json_dict=pulse_pars)
-    log.info("response status: {}".format(resp.status_code))
-    
-    if resp.status_code == 200:
-        log.info("Injection successful! Inserting to database...")
-        # Set frb-master dictionary
-        injection_dict = {
-            "timeout_sec": pulse_pars["timeout_sec"],
-            "injection_time": pulse_pars["injection_time"],
-            "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
-            "pulse_width_ms": pulse_pars["pulse_width_ms"],
-            "dm": pulse_pars["dm"],
-            "bandwidth": 0,
-            "beams": [pulse_pars["beam_no"]],
-            "fluence": pulse_pars["fluence"],
-            "ra": pulse_pars["ra"],
-            "dec": pulse_pars["dec"],
-            "injection_program": pulse_pars["injection_program"],
-            "injection_program_id": pulse_pars["injection_program_id"],
-            "extra_injection_parameters": {
-                "tau_1_ghz": pulse_pars["tau_1_ghz"],
-                "spectral_index": pulse_pars["spindex"],
-                "spectral_running": pulse_pars["running"],
-                "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
-                "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
-                "t_expected": pulse_pars["t_expected"],
-                "beam_x": pulse_pars["beam_x"],
-                "beam_y": pulse_pars["beam_y"],
-                "apply_fluence_pipeline_calibration": pulse_pars[
-                    "apply_fluence_pipeline_calibration"
-                ],
-                "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
-                "use_ra_dec": pulse_pars["use_ra_dec"],
-                "use_manual_xy": pulse_pars["use_manual_xy"],
-                "snr_radiometer": pulse_pars["snr_radiometer"],
-                "sample_beam": pulse_pars["sample_beam"],
-                "apply_beam_model": pulse_pars["apply_beam_model"]
-            },
-        }
-        # Remove the frb_master_url that's used for the simpulse container
-        frb_master_base_url = pulse_pars.pop("frb_master_base_url")
-        frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
-        log.info("frb_master_url: {}".format(frb_master_url))
-        resp = async_post(frb_master_url, json_dict=injection_dict)
-        uuid = resp.json()["uuid"]
-        log.info("Inserted injection into the database with uuid {}".format(uuid))
-        return json(uuid)
-    else:
-        log.info("Something went wrong...")
-        return json(False)
+
+    try:
+        resp_simpulse = await async_post(simpulse_url, json_dict=pulse_pars)
+        log.info("response status: {}".format(resp_simpulse.status_code))
+
+        if resp_simpulse.status_code == 200:
+            log.info("Injection successful! Inserting to database...")
+            # Set frb-master dictionary
+            injection_dict = {
+                "timeout_sec": pulse_pars["timeout_sec"],
+                "injection_time": pulse_pars["injection_time"],
+                "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
+                "pulse_width_ms": pulse_pars["pulse_width_ms"],
+                "dm": pulse_pars["dm"],
+                "bandwidth": 0,
+                "beams": [pulse_pars["beam_no"]],
+                "fluence_jy_ms": pulse_pars["fluence_jy_ms"],
+                "ra": pulse_pars["ra"],
+                "dec": pulse_pars["dec"],
+                "injection_program": pulse_pars["injection_program"],
+                "injection_program_id": pulse_pars["injection_program_id"],
+                "extra_injection_parameters": {
+                    "tau_1_ghz_ms": pulse_pars["tau_1_ghz_ms"],
+                    "spectral_index": pulse_pars["spindex"],
+                    "spectral_running": pulse_pars["running"],
+                    "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
+                    "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
+                    "t_expected": pulse_pars["t_expected"],
+                    "beam_x": pulse_pars["beam_x"],
+                    "beam_y": pulse_pars["beam_y"],
+                    "apply_fluence_pipeline_calibration": pulse_pars[
+                        "apply_fluence_pipeline_calibration"
+                    ],
+                    "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
+                    "use_ra_dec": pulse_pars["use_ra_dec"],
+                    "use_manual_xy": pulse_pars["use_manual_xy"],
+                    "sample_beam": pulse_pars["sample_beam"],
+                    "apply_beam_model": pulse_pars["apply_beam_model"],
+                    "use_empirical_spectral_model": pulse_pars[
+                        "use_empirical_spectral_model"
+                    ],
+                    "use_gaussian_spectral_model": pulse_pars[
+                        "use_gaussian_spectral_model"
+                    ],
+                    "snr_radiometer": pulse_pars["snr_radiometer"],
+                    "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
+                },
+            }
+            # Remove the frb_master_url that's used for the simpulse container
+            frb_master_base_url = pulse_pars.pop("frb_master_base_url")
+            frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
+            log.debug("frb_master_url: {}".format(frb_master_url))
+            log.debug("Got response {}".format(resp_simpulse.text))
+
+            try:
+                resp_frbmaster = await async_post(frb_master_url, json_dict=injection_dict)
+                log.debug('Got FRB Master response: {}'.format(resp_frbmaster.text))
+
+                uuid = resp_frbmaster.json()["uuid"]
+                log.info("Inserted injection into the database with uuid {}".format(uuid))
+                return json(uuid)
+
+            except Exception as e:
+                log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text))
+                raise ServerError("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text), status_code=500)
+        else:
+            log.error("Got simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text))
+            raise ServerError("Got error in simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text), status_code=500)
+
+    except Exception as e:
+        log.error("Could not inject {} {}".format(pulse_pars["injection_program"], pulse_pars["injection_program_id"]))
+        raise ServerError("Could not inject to simpulse", status_code=500)
 
 
 @app.get("/start-fork/<beam_no:int>")
+@doc.summary(
+    "Starts a fork of intensity data to the receiver node for a given beam number."
+)
 async def start_fork(request, beam_no):
     assert (
         0 < beam_no < 256
@@ -383,13 +439,39 @@ async def start_fork(request, beam_no):
     )
     servers = {"start-fork-injections": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.start_fork(10000, ip_addr, port)
-    log.debug("RpcClient response: {}".format(resp))
-    log.info("Started fork for beam {}!")
-    return json(True)
+    resp = client.start_fork(
+        10000, ip_addr, port, timeout=10 * 1000
+    )  # RpcClient timeout is in ms
+    log.info("RpcClient response: {}".format(resp))
+    if resp[0] is None:
+        log.warning("Got response None for starting beam {}".format(beam_no))
+        return_status = False
+    else:
+        try:
+            resp_str = resp[0].decode("UTF-8")
+            if resp_str == "":
+                log.info("Started fork for beam {}!".format(beam_no))
+                return_status = True
+            else:
+                log.info(
+                    "Got resp_str = {} for starting beam {}".format(resp_str, beam_no)
+                )
+                return_status = False
+        except Exception as e:
+            log.warning(
+                "Got exception {} and return status {} for starting beam {}".format(
+                    e, resp[0], beam_no
+                )
+            )
+            return_status = False
+
+    return json(return_status)
 
 
 @app.get("/stop-fork/<beam_no:int>")
+@doc.summary(
+    "Stops a fork of intensity data to the receiver node for a given beam number."
+)
 async def stop_fork(request, beam_no):
     assert (
         0 < beam_no < 256
@@ -410,34 +492,51 @@ async def stop_fork(request, beam_no):
     )
     servers = {"stop-fork-injections": rpc_server}
     client = RpcClient(servers=servers)
-    resp = client.stop_fork(10000, ip_addr, port)
-    log.debug("RpcClient response: {}".format(resp))
-    log.info("Stopped fork for beam {}!")
-    return json(True)
+    resp = client.stop_fork(
+        10000, ip_addr, port, timeout=10 * 1000
+    )  # RpcClient timeout is in ms.
+    log.info("RpcClient response: {}".format(resp))
+    if resp[0] is None:
+        log.warning("Got response None for stopping beam {}".format(beam_no))
+        return_status = False
+
+    else:
+        try:
+            resp_str = resp[0].decode("UTF-8")
+            if resp_str == "":
+                log.info("Stopped fork for beam {}!".format(beam_no))
+                return_status = True
+            else:
+                log.info(
+                    "Got resp_str = {} for stopping beam {}".format(resp_str, beam_no)
+                )
+                return_status = False
+        except Exception as e:
+            log.warning(
+                "Got exception {} and return status {} for stopping beam {}".format(
+                    e, resp[0], beam_no
+                )
+            )
+            return_status = False
+
+    return json(return_status)
 
 
 @app.get("/received_beams")
+@doc.summary("Retrieves the currently forked beams from the receiver node.")
 async def received_beams(request):
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
-    servers = {"receiver_node": "tcp://10.8.210.16:5555"} # cfan6
+    servers = {"receiver_node": "tcp://10.8.210.16:5555"}  # cfan6
     client = RpcClient(servers=servers)
     resp = client.get_statistics()[0]
     log.debug("RpcClient response: {}".format(resp))
 
     # first two entries are for the cpu process stats
     # index 2 onwards refers to the beams.
-    received_beams = [x[b'beam_id'] for x in resp[2:]]
+    received_beams = [x[b"beam_id"] for x in resp[2:]]
 
     return json(received_beams)
-
-
-@app.route("/test-get-variances", methods=["POST"], strict_slashes=True)
-@doc.consumes(models.FRBInjections, location="body")
-async def get_variances(request):
-    log.info("Testing getting variances...")
-    test = get_bonsai_variances(8, master)
-    return json(test)
 
 
 # Check the configuration of the application
@@ -450,4 +549,4 @@ async def get_config(request):
 if __name__ == "__main__":
     mimic_host = "{}".format(MIMIC_CONFIG["mimic_host"])
     mimic_port = int(MIMIC_CONFIG["mimic_port"])
-    app.run(host=mimic_host, port=mimic_port, debug=True)
+    app.run(host=mimic_host, port=mimic_port, debug=True, workers=5)
