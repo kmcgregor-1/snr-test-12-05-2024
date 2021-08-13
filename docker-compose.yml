@@ -2,7 +2,8 @@ version: '3'
 
 services:
   mimic-api:
-    image: chimefrb/mimic:develop
+    #image: chimefrb/mimic:develop
+    image: 3af1a62cde6f
     container_name: mimic-api
     environment:
       - MIMIC_HOST=0.0.0.0
@@ -11,15 +12,17 @@ services:
       - SIMPULSE_PORT=8221
       - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
-      - DEBUG=0
+      - DEBUG=1
+      - HASLAM_MAP_FILE=/frb-archiver/haslam_map/haslam408_ds_Remazeilles2014.fits
     ports:
       - "8220:8220"
     links:
       - mimic-simpulse
     volumes:
-      - /data/frb-archiver:/frb-archiver
-      - /home/marcusmerryfield/mimic:/mimic
+      - "/data/chime/intensity/processed/:/frb-archiver"
+      - ".:/mimic:rw" # makes the path relative to the mimic git repo
     command: python -u mimic.py
+    #command: /bin/bash
     networks:
       network_merry:
         aliases:
@@ -32,7 +35,7 @@ services:
       - "8221:8221"
     volumes:
       - /data/frb-archiver:/frb-archiver
-      - /home/marcusmerryfield/simpulse:/simpulse
+      - /data/user-data/shriharsh/simpulse:/simpulse
     command: python -u simpulse_app.py
     networks:
       network_merry:

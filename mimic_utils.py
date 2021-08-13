@@ -1,6 +1,7 @@
 import requests
 import numpy as np
 import healpy as hp
+from os import environ, path
 
 # Import the RPC client
 from ch_frb_l1.rpc_client import RpcClient
@@ -343,8 +344,8 @@ def get_bonsai_variances(beam_no, master):
 # ---------------------
 
 
-haslam_path = "/intensity-data/processed/haslam_map/haslam408_ds_Remazeilles2014.fits"
-haslam_lb = hp.read_map(haslam_path, dtype=float)
+haslam_file = environ.get('HASLAM_MAP_FILE') #"/intensity-data/processed/haslam_map/haslam408_ds_Remazeilles2014.fits"
+haslam_lb = hp.read_map(haslam_file, dtype=float)
 haslam = hp.Rotator(coord=["G", "C"]).rotate_map_pixel(
     haslam_lb
 )  # change map to ra, dec coordinates
