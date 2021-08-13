@@ -29,6 +29,7 @@ services:
       - FRB_MASTER_PORT=8001
       - FRB_MASTER_ACCESS_TOKEN=${FRB_MASTER_ACCESS_TOKEN}
       - FRB_MASTER_REFRESH_TOKEN=${FRB_MASTER_REFRESH_TOKEN}
+      - HASLAM_MAP_FILE=/intensity-data/processed/haslam_map/haslam408_ds_Remazeilles2014.fits
       - DEBUG=0
     ports:
       - "8220:8220"
