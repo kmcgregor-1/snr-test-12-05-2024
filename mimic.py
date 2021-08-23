@@ -523,7 +523,7 @@ async def stop_fork(request, beam_no):
 
 
 @app.get("/received_beams")
-@doc.summary("Retrieves the currently forked beams from the receiver node.")
+@doc.summary("Retrieves the currently forked beams from the receiver node (cfan6).")
 async def received_beams(request):
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131

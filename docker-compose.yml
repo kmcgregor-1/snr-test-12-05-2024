@@ -2,8 +2,7 @@ version: '3'
 
 services:
   mimic-api:
-    #image: chimefrb/mimic:develop
-    image: 3af1a62cde6f
+    image: chimefrb/mimic:latest
     container_name: mimic-api
     environment:
       - MIMIC_HOST=0.0.0.0
@@ -12,6 +11,8 @@ services:
       - SIMPULSE_PORT=8221
       - FRB_MASTER_HOST=frb-vsop.chime
       - FRB_MASTER_PORT=8001
+      - FRB_MASTER_ACCESS_TOKEN=${FRB_MASTER_ACCESS_TOKEN}
+      - FRB_MASTER_REFRESH_TOKEN=${FRB_MASTER_REFRESH_TOKEN}
       - DEBUG=1
       - HASLAM_MAP_FILE=/frb-archiver/haslam_map/haslam408_ds_Remazeilles2014.fits
     ports:
