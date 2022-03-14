@@ -14,7 +14,8 @@ WORKDIR /mimic
 # install necessary dependencies for mimic
 RUN set -ex \
     && apt-get update \
-    && apt-get install -y build-essential git gcc \
+    && apt-get install -y build-essential git gcc cmake autoconf \
+    libtool pkg-config fftw-dev libfftw3-dev \
     && pip install --no-cache-dir -r requirements.txt \
     && rm -rf \
         /var/cache/debconf/*-old \
@@ -24,3 +25,9 @@ RUN set -ex \
         /usr/share/man \
         /usr/share/doc \
         /usr/share/doc-base
+
+# get simpulse directory from GitHub
+RUN git clone --branch py3 https://github.com/kmsmith137/simpulse.git
+WORKDIR /mimic/simpulse
+RUN make all install
+WORKDIR /mimic
