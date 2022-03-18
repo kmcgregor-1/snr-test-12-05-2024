@@ -5,6 +5,7 @@ import matplotlib.gridspec as gridspec
 import os
 from datetime import datetime
 import simpulse
+from ch_frb_l1.rpc_client import RpcClient
 
 def inject_pulse(data, client, plot_dir=None):
     log = logging.getLogger("mimic")
@@ -76,7 +77,6 @@ def inject_pulse(data, client, plot_dir=None):
     log.info("Injecting into beam {}...".format(beam_no_offset))
     log.info("Mean of beam_model: {}".format(np.mean(beam_model)))
     log.info("Sum of spectral model: {}".format(np.sum(spectral_model)))
-    log.info("Simpulse pulse: {}".format(pulse))
     resp = client.inject_single_pulse(
         beam_no_offset,
         pulse,

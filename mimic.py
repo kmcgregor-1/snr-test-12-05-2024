@@ -161,6 +161,7 @@ async def generate_pulse(request):
     pulse_pars["nfreq"] = CHIME_nfreq
     pulse_pars["freq_hi_MHz"] = CHIME_freq_hi_MHz
     pulse_pars["freq_lo_MHz"] = CHIME_freq_lo_MHz
+    pulse_pars["nt_per_sample"] = CHIME_nt
 
     # Determine the fpga frame number for the injection
     t_injection = pulse_pars["injection_time"]
@@ -332,7 +333,6 @@ async def generate_pulse(request):
         servers = {"injections": "tcp://10.8.210.16:5556"}
         simpulse_client = RpcClient(servers=servers)
         resp_simpulse = inject_pulse(pulse_pars, simpulse_client)
-        
 
         log.info("Injection successful! Inserting to database...")
         # Set frb-master dictionary
@@ -379,11 +379,11 @@ async def generate_pulse(request):
         frb_master_base_url = pulse_pars.pop("frb_master_base_url")
         frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
         log.debug("frb_master_url: {}".format(frb_master_url))
-        log.debug("Got response {}".format(resp_simpulse.text))
+        #log.debug("Got response {}".format(resp_simpulse.text))
 
         try:
             resp_frbmaster = await async_post(frb_master_url, json_dict=injection_dict)
-            log.debug('Got FRB Master response: {}'.format(resp_frbmaster.text))
+            log.debug('Got FRB Master response: {}'.format(resp_frbmaster))
 
             uuid = resp_frbmaster.json()["uuid"]
             log.info("Inserted injection into the database with uuid {}".format(uuid))
