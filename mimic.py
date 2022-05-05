@@ -210,6 +210,7 @@ async def generate_pulse(request):
     use_manual_xy = pulse_pars["use_manual_xy"]
     use_empirical_spectral_model = pulse_pars["use_empirical_spectral_model"]
     use_gaussian_spectral_model = pulse_pars["use_gaussian_spectral_model"]
+    duplicated_beams = pulse_pars["duplicated_beams"]
 
     # If gaussian parameters are given, and not using the empirical model
     if use_gaussian_spectral_model and not use_empirical_spectral_model:
@@ -330,7 +331,16 @@ async def generate_pulse(request):
 
     # Run simpulse
     try:
-        servers = {"injections": "tcp://10.8.210.16:5556"}
+        if duplicated_beams == True:
+            log.info("Creating RpcClient for duplicated injections...")
+            servers = {"injections": "tcp://10.8.210.16:5556"}
+        elif duplicated_beams == False:
+            log.info("Creating RpcClient for non-duplicated injections...")
+            master.API.reauthorize()
+            beam_info = master.parameters.get_beam_info(beam_no)
+            ip_addr = beam_info["ip_addr"]
+            servers = {"injections": "tcp://{}:5556".format(ip_addr)}
+            
         simpulse_client = RpcClient(servers=servers)
         resp_simpulse = inject_pulse(pulse_pars, simpulse_client)
 

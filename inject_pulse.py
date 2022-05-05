@@ -33,6 +33,7 @@ def inject_pulse(data, client, plot_dir=None):
     spectral_model = data["spectral_model"]
     beam_model = data["beam_model"]
     plot = data["plot"]
+    duplicated_beams = data["duplicated_beams"]
     log.info("Data successfully unpacked!\n")
 
     # Make some basic assertions
@@ -71,9 +72,11 @@ def inject_pulse(data, client, plot_dir=None):
     log.info("Successfully generated pulse!")
 
     # Make the request to the RpcClient to inject the pulse at fpga0
-    # NOTE: offsetting beam_no by 10000 as that is currently how we verify
-    # injection beams
-    beam_no_offset = beam_no + 10000
+    # (If injecting into duplicated beams, offset by 10000)
+    if duplicated_beams == True:
+        beam_no_offset = beam_no + 10000
+    elif duplicated_beams == False:
+        beam_no_offset = beam_no
     log.info("Injecting into beam {}...".format(beam_no_offset))
     log.info("Mean of beam_model: {}".format(np.mean(beam_model)))
     log.info("Sum of spectral model: {}".format(np.sum(spectral_model)))
