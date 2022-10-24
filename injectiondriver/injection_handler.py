@@ -250,7 +250,7 @@ if __name__ == "__main__":
   "duplicated_beams": False
 }]
 '''
-    with h5py.File("test_2k_.h5") as fh:
+    with h5py.File("cat_1_80k_data_testing_mimic_2.h5") as fh:
     #    frbs = fh['frb']
     #for i in range(10):    
         logging.info("Starting handler")
@@ -262,10 +262,10 @@ if __name__ == "__main__":
             "http://localhost:8220",
             "/generate-pulse",
             5,
-            15,
+            1,
             False,
         )
-        sleep(10)
+        sleep(1)
         logging.info("Stopping handler")
         handler.stop_injections(blocking=True)
         logging.info("Handler stopped")
