@@ -88,6 +88,7 @@ def inject_pulse(data, client, plot_dir=None):
         nfreq=nfreq,
         spectral_model=spectral_model,
         beam_model=beam_model,
+        timeout=15
     )
     log.info("Inject single pulse response: {}".format(resp))
     log.info("Injection completed!")
