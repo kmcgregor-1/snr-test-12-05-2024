@@ -20,6 +20,47 @@ from definitions import (
 
 bm = cfbm.CompositeBeamModel(interpolate_bad_freq=False)
 
+bad_beams = [3192,
+ 3193,
+ 3194,
+ 3195,
+ 3196,
+ 3197,
+ 3198,
+ 3199,
+ 3200,
+ 3201,
+ 3202,
+ 3203,
+ 3204,
+ 3205,
+ 3206,
+ 3207,
+ 3208,
+ 3209,
+ 3210,
+ 3211,
+ 3212,
+ 3213,
+ 3214,
+ 3215,
+ 3224,
+ 3225,
+ 3226,
+ 3227,
+ 3228,
+ 3229,
+ 3230,
+ 3231,
+ 3248,
+ 3249,
+ 3250,
+ 3251,
+ 3252,
+ 3253,
+ 3254,
+ 3255] 
+
 
 class InjectionHandler(object):
     """
@@ -167,7 +208,13 @@ class InjectionHandler(object):
             )
             uuid = None
             return uuid
-
+        
+        if injection_payload["beam_no"] in bad_beams:
+            print(
+                "Injection is in a bad beam! Not injecting."
+            )
+            uuid = None
+            return uuid
 
         if not self.dry_run:
             print(
