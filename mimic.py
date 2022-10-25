@@ -38,9 +38,6 @@ from ch_frb_l1.rpc_client import RpcClient
 from mimic_utils import *
 from inject_pulse import inject_pulse
 
-# The injection driver for use in the API
-from injectiondriver.injection_driver import InjectionDriver
-#global injd
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -132,8 +129,7 @@ async def async_post(url, json_dict=None, timeout=30):
 # the server process begins
 @app.listener("before_server_start")
 async def setup(app, loop):
-    app.injd = InjectionDriver()
-    app.injd.logger.debug("Successfully created InjectionDriver")
+    log.info("Starting server...")
 
 @app.listener("after_server_start")
 async def notify_server_started(app, loop):

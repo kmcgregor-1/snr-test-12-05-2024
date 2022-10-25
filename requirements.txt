@@ -8,6 +8,7 @@ Babel==2.7.0
 CacheControl==0.12.6
 cachy==0.3.0
 certifi==2019.6.16
+cfbm==2022.5.1
 cffi==1.14.0
 chardet==3.0.4
 chime-frb-api==2020.2
@@ -22,7 +23,6 @@ Cython==0.29.27
 docopt==0.6.2
 docutils==0.15.2
 dunamai==1.0.0
-ephem==3.7.7.0
 execnet==1.6.1
 future==0.17.1
 gitdb==4.0.2
@@ -62,7 +62,7 @@ prometheus-client==0.7.1
 ptyprocess==0.6.0
 py==1.8.0
 pycparser==2.20
-pyephem==3.7.6.0
+pyephem==3.7.7.0
 Pygments==2.4.2
 PyJWT==1.7.1
 pylev==1.3.0
