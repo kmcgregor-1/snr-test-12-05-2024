@@ -111,3 +111,6 @@ mimic-test.py
 
 # testing variances with plots
 test_variances.png
+
+# injection handler
+injection_handler_test*

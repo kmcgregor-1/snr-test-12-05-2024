@@ -2,8 +2,8 @@ import numpy as np
 
 DEFAULT_INJ_DICT = {
     "timeout_sec": 600,
-    "injection_program": "yash_test_driver",
-    "injection_program_id": "yash_test_driver",
+    "injection_program": "catalog1_live_beams_1",
+    "injection_program_id": "catalog1_live_beams_1",
     "ra": 0.0,
     "dec": 0.0,
     "beam_x": 0.0,
@@ -27,7 +27,7 @@ DEFAULT_INJ_DICT = {
     "sample_beam": False,
     "use_empirical_spectral_model": False,
     "use_gaussian_spectral_model": False,
-    "duplicated_beams": True
+    "duplicated_beams": False
 }
 
 INJ_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"

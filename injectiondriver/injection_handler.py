@@ -5,6 +5,7 @@ import copy
 import numpy as np
 import logging
 import h5py
+import cfbm
 
 from time import time, sleep
 from datetime import datetime as dt, timedelta as td
@@ -16,6 +17,8 @@ from definitions import (
     FRB_DTYPE,
     delay_from_dm,
 )
+
+bm = cfbm.CompositeBeamModel(interpolate_bad_freq=False)
 
 
 class InjectionHandler(object):
@@ -71,22 +74,22 @@ class InjectionHandler(object):
         """
 
         while self.run and (self.current_idx < len(self.frbs['beams'])):
-
+                #import pdb; pdb.set_trace()
             #with self.pause_lock:
                 if self.frbs['to_inject'][self.current_idx] and not self.frbs['injected'][self.current_idx]:
                 #if self.current_idx < 10 : 
                     print(self.current_idx)
                     self.beam_no = self.frbs['beams'][self.current_idx]
                     t0 = time()
-                    self.logger.debug('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
+                    print('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
                     uuid = self.inject_frb()
 
                     if uuid is not None:
                         self.frbs['injected'][self.current_idx]=True
                     else:
-                        self.logger.warning('UUID was None. Issue in injecting.')
+                        print('UUID was None. Issue in injecting.')
 
-                    self.logger.info("Injection Call Time: {}".format(time()-t0))
+                    print("Injection Call Time: {}".format(time()-t0))
                     # Sleep, but account for the time required by the self.inject_frb call.
                     if self.dm_spacing:
                         sleep(max(0,
@@ -96,8 +99,7 @@ class InjectionHandler(object):
                         sleep(max(0, self.injection_wait_time - (time()-t0)))
  
                 self.current_idx += 1
-        print(self.current_idx)
-        self.logger.info("Finished injecting")
+        print("Finished injecting")
         self.run = False  # if it comes out of the loop after finishing the list
 
 
@@ -116,7 +118,7 @@ class InjectionHandler(object):
         injection_payload["dm"] = float(self.frbs["dm"][self.current_idx])
         injection_payload["tau_1_ghz_ms"] = float(self.frbs["tau_1_ghz_ms"][self.current_idx])
         injection_payload["pulse_width_ms"] = float(self.frbs["pulse_width_ms"][self.current_idx])
-        injection_payload["fluence_jy_ms"] = 100*float(self.frbs["fluence_jy_ms"][self.current_idx])
+        injection_payload["fluence_jy_ms"] = float(self.frbs["fluence_jy_ms"][self.current_idx])
         #injection_payload["spindex"] = float(self.frbs["spindex"][self.current_idx])
         #injection_payload["running"] = float(self.frbs["running"][self.current_idx])
         current_time = UTC.localize(dt.utcnow())
@@ -124,24 +126,67 @@ class InjectionHandler(object):
         injection_payload["injection_time"] = injection_time.strftime(INJ_DATE_FORMAT)
         # "gaussian_central_freq": 0.0,
         # "gaussian_fwhm": 0.0,
+    
+        r117_dm = 219.4
+        dm_err = 4.*5.
+        is_r117_dm = injection_payload["dm"] > (r117_dm - dm_err) and injection_payload["dm"] < (r117_dm + dm_err)
+
+        r117_ra = 347.37221644992553
+        r117_dec = 48.79604598363602
+        
+        beam_x = injection_payload["beam_x"]
+        beam_y = injection_payload["beam_y"]
+        inj_ra, inj_dec = np.squeeze(bm.get_equatorial_from_position(beam_x, beam_y, injection_time))
+        
+        is_r117_ra = inj_ra > r117_ra - 3 and inj_ra < r117_ra + 3
+        is_r117_dec = inj_dec > r117_dec - 3 and inj_dec < r117_dec + 3
+
+        is_r117_pos = is_r117_ra and is_r117_dec
+
+        is_r117 = is_r117_dm and is_r117_pos
+
+        sgr_dm = 332
+
+        is_sgr_dm = injection_payload["dm"] > (sgr_dm - dm_err) and injection_payload["dm"] < (sgr_dm + dm_err)
+
+        sgr_dec_min = 21. 
+        is_sgr_dec = inj_dec > sgr_dec_min
+
+        is_sgr = is_sgr_dm and is_sgr_dec
+
+        if is_r117:
+            print(
+                "Injection is in R117 DM and position range! Not injecting."
+            )
+            uuid = None
+            return uuid
+        
+        if is_sgr:
+            print(
+                "Injection is in SGR DM and position range! Not injecting."
+            )
+            uuid = None
+            return uuid
+
 
         if not self.dry_run:
-            self.logger.debug(
+            print(
                 "Injecting {} with {}".format(
                     self.url + self.endpoint, json.dumps(injection_payload)
                 )
             )
             try:
+                print("making request to mimic")
                 r = requests.post(self.url + self.endpoint, json=injection_payload, timeout=35)
                 # set to 5 seconds longer than the timeout for mimic's internal calls.
-
+                print("request status receieved: {}".format(r.status_code))
                 if r.status_code == 200:
-                    self.logger.info("Injected event {}".format(self.current_idx))
+                    print("Injected event {}".format(self.current_idx))
                     self.frbs["injected"][self.current_idx] = True
 
                     try:
                         uuid = r.json()
-                        self.logger.info(
+                        print(
                             "Successfully injected event {} with uuid {}".format(
                                 self.current_idx, uuid
                             )
@@ -149,11 +194,11 @@ class InjectionHandler(object):
                         
                     except Exception as e:
                         uuid = None
-                        self.logger.warning(
+                        print(
                             "Could not JSONDecode (). Got following error: {}".format(e)
                         )
                 else:
-                    self.logger.warning(
+                    print(
                         "Could not successfully inject. This is the HTTP response I got {} {}".format(
                             r.status_code, r.text
                         )
@@ -167,37 +212,37 @@ class InjectionHandler(object):
                 uuid = None
 
         else:
-            self.logger.info("DRY_RUN: Injected event {}".format(self.current_idx))
+            print("DRY_RUN: Injected event {}".format(self.current_idx))
             uuid = "dry_run"
 
         return uuid
 
     def pause_injections(self):
-        self.logger.info("Pausing injections")
+        print("Pausing injections")
         self.pause_lock.acquire(blocking=True)
-        self.logger.info("Paused injections")
+        print("Paused injections")
 
     def resume_injections(self):
         try:
             self.pause_lock.release()
-            self.logger.info("Resumed injections")
+            print("Resumed injections")
         except RuntimeError:
             self.logger.warning("Tried to resume an unlocked pause_lock!")
 
     def stop_injections(self, blocking):
-        self.logger.info("Stopping the thread!")
+        print("Stopping the thread!")
         self.run = False
         if blocking:
             #self.run_thread.join()
-            self.logger.info("Stopped thread")
+            print("Stopped thread")
 
     def update_file(self):
         if self.dataset is not None and len(self.frbs) > 0:
-            self.logger.info("Writing updated FRB array to disk")
+            print("Writing updated FRB array to disk")
             self.dataset.write_direct(self.frbs)  # write to h5 file.
             self.dataset.flush()
         else:
-            self.logger.info("update_file -- Nothing to update.")
+            print("update_file -- Nothing to update.")
 
     def get_injection_status(self):
 
@@ -258,14 +303,14 @@ if __name__ == "__main__":
         print(fh['beams'].size)
         handler = InjectionHandler(
             fh,
-            "Injection_test_after_restart",
-            "http://localhost:8220",
+            "catalog1_injections_live_beams_1",
+            "http://cfdn7:8220",
             "/generate-pulse",
-            5,
-            1,
-            False,
+            0,
+            60.*5.,
+            dry_run=False,
+            dm_spacing=False
         )
-        sleep(1)
         logging.info("Stopping handler")
         handler.stop_injections(blocking=True)
         logging.info("Handler stopped")
