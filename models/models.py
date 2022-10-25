@@ -94,6 +94,10 @@ class FRBInjections:
         "A boolean stating whether to use a gaussian spectral model (gaussian centrel frequency + FWHM)",
         required=False,
     )
+    duplicated_beams = doc.Boolean(
+        "A boolean stating whether you are injecting into duplicated beams (i.e. adding 10k to beam_no). True if you are, False if not",
+        required=False,
+    )
 
 
 # This class acts as a list of parameters for the injection driver API. It gives
