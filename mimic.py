@@ -13,6 +13,9 @@ from os import environ, path
 # numpy
 import numpy as np
 
+# pickle
+import pickle
+
 # datetime
 from datetime import datetime, timedelta
 
@@ -40,7 +43,6 @@ from inject_pulse import inject_pulse
 
 # The injection driver for use in the API
 from injectiondriver.injection_driver import InjectionDriver
-#global injd
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -92,6 +94,9 @@ CHIME_freq_lo_MHz = 400.1953125
 CHIME_nfreq = 16384
 CHIME_nt = 1024
 
+# RPC server lookup table
+with open("./beam_rpc_lookup.p", "rb" as handle):
+    rpc_lookup = pickle.load(handle)
 
 ###################
 # ASYNC FUNCTIONS #
@@ -336,11 +341,9 @@ async def generate_pulse(request):
             servers = {"injections": "tcp://10.8.210.16:5556"}
         elif duplicated_beams == False:
             log.info("Creating RpcClient for non-duplicated injections...")
-            master.API.reauthorize()
-            beam_info = master.parameters.get_beam_info(beam_no)
-            ip_addr = beam_info["ip_addr"]
-            servers = {"injections": "tcp://{}:5556".format(ip_addr)}
-            
+            rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+            servers = {"injections": rpc}
+
         simpulse_client = RpcClient(servers=servers)
         resp_simpulse = inject_pulse(pulse_pars, simpulse_client)
 
@@ -383,6 +386,7 @@ async def generate_pulse(request):
                     "use_gaussian_spectral_model"
                 ],
                 "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
+                "duplicated_beams": pulse_pars["duplicated_beams"]
             },
         }
         # Remove the frb_master_url that's used for the simpulse container
