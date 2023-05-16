@@ -14,7 +14,7 @@ from os import environ, path
 import numpy as np
 
 # pickle
-import pickle
+import pickle5 as pickle
 
 # datetime
 from datetime import datetime, timedelta
@@ -30,9 +30,6 @@ import asyncio
 
 # Import data models
 from models import models
-
-# CHIME/FRB API
-from chime_frb_api import frb_master
 
 # RpcClient import
 from ch_frb_l1.rpc_client import RpcClient
@@ -72,13 +69,6 @@ MIMIC_CONFIG = {
         "HDF5_FILE_LOCATION", default="/intensity-data/injection_hdf5_files"
     ),
 }
-
-master = frb_master.FRBMaster(
-    base_url="http://{}:{}".format(
-        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
-    )
-)
-
 
 #############
 # CONSTANTS #
@@ -342,7 +332,7 @@ async def generate_pulse(request):
         elif duplicated_beams == False:
             log.info("Creating RpcClient for non-duplicated injections...")
             rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
-            servers = {"injections": rpc}
+            servers = {"injections": rpc.replace("5555", "5556")}
 
         simpulse_client = RpcClient(servers=servers)
         resp_simpulse = inject_pulse(pulse_pars, simpulse_client)
@@ -427,9 +417,8 @@ async def start_fork(request, beam_no):
         or 3000 < beam_no < 3256
     ), "ERROR: invalid beam_no!"
     log.info("Starting fork for beam {}...".format(beam_no))
-    master.API.reauthorize()
-    beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]  # Sender node
+    rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+    rpc_server = {"injections" : rpc}
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
@@ -480,9 +469,9 @@ async def stop_fork(request, beam_no):
         or 3000 < beam_no < 3256
     ), "ERROR: invalid beam_no!"
     log.info("Stopping fork for beam {}...".format(beam_no))
-    master.API.reauthorize()
-    beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]  # Sender node
+
+    rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+    rpc_server = {"injections": rpc}
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
