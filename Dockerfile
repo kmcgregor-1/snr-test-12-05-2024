@@ -1,5 +1,5 @@
 # build image
-FROM chimefrb/frb-common:better-primary
+FROM python:3.9
 LABEL maintainer="CHIME/FRB Collaboration"
 
 # set the $(HOME) environment variable
@@ -15,8 +15,8 @@ WORKDIR /mimic
 RUN set -ex \
     && apt-get update \
     && apt-get install -y build-essential git gcc cmake autoconf \
-    libtool pkg-config fftw-dev libfftw3-dev \
-    && pip install --no-cache-dir -r requirements.txt \
+    libtool pkg-config fftw-dev libfftw3-dev libpython3.9-dev python3-dev\
+    && pip install --no-cache-dir -r requirements2.txt \
     && rm -rf \
         /var/cache/debconf/*-old \
         /var/lib/apt/lists/* \

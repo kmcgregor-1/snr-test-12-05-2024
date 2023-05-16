@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 # API imports
 from sanic import Sanic
 from sanic_openapi import swagger_blueprint, doc
-from sanic.response import json, file_stream, stream
+from sanic.response import json
 from sanic.exceptions import ServerError
 
 # Asynchronous processing
@@ -95,7 +95,7 @@ CHIME_nfreq = 16384
 CHIME_nt = 1024
 
 # RPC server lookup table
-with open("./beam_rpc_lookup.p", "rb" as handle):
+with open("./beam_rpc_lookup.p", "rb") as handle:
     rpc_lookup = pickle.load(handle)
 
 ###################
