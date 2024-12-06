@@ -1,6 +1,5 @@
 import requests
 import h5py
-import signal
 import threading
 import numpy as np
 import logging
@@ -613,8 +612,9 @@ class InjectionDriver(object):
         return n_frbs, n_to_inject, n_to_be_injected, n_injected
 
 if __name__=='__main__':
-    injd = InjectionDriver('rack_5_only_injections_sparse_200624.h5', 
-                           "http://frb-vsop.chime:8220", 
+
+    injd = InjectionDriver('snr_test_injections_12-05-2024.h5', 
+                           "http://cfdn7:8220", 
                            "http://frb-analysis2:8001",
                            "/generate-pulse", 
                            30,  # beam_start_wait_time   s
@@ -622,7 +622,7 @@ if __name__=='__main__':
                            10,  # injection_wait_time    s
                            30,  # injection_future_time  s
                            False)
-
+    
     injd.start()
     sleep(3600)
     injd.stop()

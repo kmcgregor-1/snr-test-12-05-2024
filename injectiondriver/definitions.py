@@ -20,12 +20,12 @@ DEFAULT_INJ_DICT = {
     "gaussian_fwhm": 0.0,
     "plot": False,
     "apply_fluence_pipeline_calibration": False,
-    "apply_beam_model": False,
+    "apply_beam_model": True,
     "use_ra_dec": False,
-    "use_manual_xy": False,
+    "use_manual_xy": True,
     "apply_calibration_factor": True,
     "sample_beam": False,
-    "use_empirical_spectral_model": False,
+    "use_empirical_spectral_model": True,
     "use_gaussian_spectral_model": False,
     "duplicated_beams": False
 }

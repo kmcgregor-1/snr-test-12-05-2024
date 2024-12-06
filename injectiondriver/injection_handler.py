@@ -62,6 +62,74 @@ bad_beams = [3192,
  3255] 
 
 
+class RequestThread(threading.Thread):
+    def __init__(self, url, endpoint, injection_payload, current_idx, frbs):
+        threading.Thread.__init__(self)
+        self.url = url
+        self.endpoint = endpoint
+        self.payload = injection_payload
+        self.current_idx = current_idx
+        self.frbs = frbs
+
+    def run(self):
+        sgr_dm = 332
+        dm_err = 4.*5.
+        beam_x = self.payload["beam_x"]
+        beam_y = self.payload["beam_y"]
+        injection_time = dt.strptime(self.payload["injection_time"], INJ_DATE_FORMAT)
+        inj_ra, inj_dec = np.squeeze(bm.get_equatorial_from_position(beam_x, beam_y, injection_time))
+
+        is_sgr_dm = self.payload["dm"] > (sgr_dm - dm_err) and self.payload["dm"] < (sgr_dm + dm_err)
+
+        sgr_dec_min = 21. 
+        is_sgr_dec = inj_dec > sgr_dec_min
+
+        is_sgr = is_sgr_dm and is_sgr_dec
+
+        if is_sgr:
+            print(
+                "Injection is in SGR DM and position range! Not injecting."
+            )
+            uuid = None
+            return uuid
+
+        try:
+            print("making request to mimic")
+            r = requests.post(self.url + self.endpoint, json=self.payload, timeout=35)
+            # set to 5 seconds longer than the timeout for mimic's internal calls.
+            print("request status receieved: {}".format(r.status_code))
+            if r.status_code == 200:
+                print("Injected event {}".format(self.current_idx))
+                self.frbs["injected"][self.current_idx] = True
+
+                try:
+                    uuid = r.json()
+                    print(
+                        "Successfully injected event {} with uuid {}".format(
+                            self.current_idx, uuid
+                        )
+                    )
+                    
+                except Exception as e:
+                    uuid = None
+                    print(
+                        "Could not JSONDecode (). Got following error: {}".format(e)
+                    )
+            else:
+                print(
+                    "Could not successfully inject. This is the HTTP response I got {} {}".format(
+                        r.status_code, r.text
+                    )
+                )
+                uuid = None
+        except Exception as e:
+                print(
+                    "Could not inject at all! Got exception {}".format(e)
+                )
+                uuid = None
+
+
+
 class InjectionHandler(object):
     """
     Works on injecting a list of FRBs into a given beam.
@@ -70,7 +138,7 @@ class InjectionHandler(object):
 
     def __init__(
         self,
-        #beam_no,
+        beams,
         frbs,  # either numpy array or H5 dataset.
         injection_program_name,
         mimic_url,
@@ -80,8 +148,6 @@ class InjectionHandler(object):
         dry_run=False,
         dm_spacing=True,
     ):
-
-        #self.beam_no = beam_no
 
         if isinstance(frbs, h5py.Dataset):
             self.dataset = frbs
@@ -105,68 +171,67 @@ class InjectionHandler(object):
          
         self.run = True
         self.perform_injections()
-        #self.pause_lock = threading.RLock()
-        #self.run_thread = threading.Thread(target=self.perform_injections)
-        #self.run_thread.start()
 
-    def perform_injections(self):
+    def perform_injections(self, n_threads=8):
         """
         Performs a loop of injections
         """
+        while self.run and (self.current_idx < len(self.frbs)):
+            if self.frbs['to_inject'][self.current_idx]:
+                payloads = []
+                # Loop through four indices to be threaded at once
+                for idx in [self.current_idx + i for i in range(0, n_threads)]:
+                    # Make a payload
+                    injection_payload = copy.copy(DEFAULT_INJ_DICT)
+                    injection_payload["injection_program"] = self.injection_program_name
+                    injection_payload["injection_program_id"] = self.injection_program_name
+                    injection_payload["beam_no"] = int(self.frbs['beam_no'][idx])
+                    injection_payload["beam_x"] = float(self.frbs["beam_x"][idx])
+                    injection_payload["beam_y"] = float(self.frbs["beam_y"][idx])
+                    injection_payload["dm"] = float(self.frbs["dm"][idx])
+                    injection_payload["tau_1_ghz_ms"] = float(self.frbs["tau_1_ghz"][idx])
+                    injection_payload["pulse_width_ms"] = float(self.frbs["pulse_width_ms"][idx])
+                    injection_payload["fluence"] = float(self.frbs["fluence"][idx])
+                    injection_payload["spindex"] = float(self.frbs["spindex"][idx])
+                    injection_payload["running"] = float(self.frbs["running"][idx])
+                    current_time = UTC.localize(dt.utcnow())
+                    injection_time = current_time + td(seconds=self.injection_future_time)
+                    injection_payload["injection_time"] = injection_time.strftime(INJ_DATE_FORMAT)
+                    payloads.append(injection_payload)
 
-        while self.run and (self.current_idx < len(self.frbs['beams'])):
-                #import pdb; pdb.set_trace()
-            #with self.pause_lock:
-                if self.frbs['to_inject'][self.current_idx] and not self.frbs['injected'][self.current_idx]:
-                #if self.current_idx < 10 : 
-                    print(self.current_idx)
-                    self.beam_no = self.frbs['beams'][self.current_idx]
-                    t0 = time()
-                    print('Injecting at Beam no {} Current index {}'.format(self.beam_no, self.current_idx))
-                    uuid = self.inject_frb()
+                threads = []
+                for payload, idx in zip(payloads, [self.current_idx + i for i in range(0, n_threads)]):
+                    thread = RequestThread(self.url, self.endpoint, payload, idx, self.frbs)
+                    thread.start()
+                    threads.append(thread)
+                for thread in threads:
+                    thread.join()
+                self.current_idx += n_threads
 
-                    if uuid is not None:
-                        self.frbs['injected'][self.current_idx]=True
-                    else:
-                        print('UUID was None. Issue in injecting.')
-
-                    print("Injection Call Time: {}".format(time()-t0))
-                    # Sleep, but account for the time required by the self.inject_frb call.
-                    if self.dm_spacing:
-                        sleep(max(0,
-                                  delay_from_dm(self.frbs['dm'][self.current_idx])
-                                  + self.injection_wait_time - (time()-t0)))
-                    else:
-                        sleep(max(0, self.injection_wait_time - (time()-t0)))
- 
-                self.current_idx += 1
         print("Finished injecting")
         self.run = False  # if it comes out of the loop after finishing the list
 
 
-    def inject_frb(self):
+    def inject_frb(self, idx):
         """
         Makes the injection dictionary and injects the current frb
         """
         #current_frb = self.frbs[self.current_idx]
         injection_payload = copy.copy(DEFAULT_INJ_DICT)
         injection_payload["injection_program"] = self.injection_program_name
-        injection_payload["beam_no"] = int(self.beam_no)
+        injection_payload["beam_no"] = int(self.frbs['beam_no'][idx])
         #injection_payload["injection_program_id"] = int(current_frb['injection_program_id'])
-        injection_payload["beam_x"] = float(self.frbs["beam_x"][self.current_idx])
-        injection_payload["beam_y"] = float(self.frbs["beam_y"][self.current_idx])
-        injection_payload["beams"] = float(self.frbs["beams"][self.current_idx])
-        injection_payload["dm"] = float(self.frbs["dm"][self.current_idx])
-        injection_payload["tau_1_ghz_ms"] = float(self.frbs["tau_1_ghz_ms"][self.current_idx])
-        injection_payload["pulse_width_ms"] = float(self.frbs["pulse_width_ms"][self.current_idx])
-        injection_payload["fluence_jy_ms"] = float(self.frbs["fluence_jy_ms"][self.current_idx])
-        #injection_payload["spindex"] = float(self.frbs["spindex"][self.current_idx])
-        #injection_payload["running"] = float(self.frbs["running"][self.current_idx])
+        injection_payload["beam_x"] = float(self.frbs["beam_x"][idx])
+        injection_payload["beam_y"] = float(self.frbs["beam_y"][idx])
+        injection_payload["dm"] = float(self.frbs["dm"][idx])
+        injection_payload["tau_1_ghz_ms"] = float(self.frbs["tau_1_ghz"][idx])
+        injection_payload["pulse_width_ms"] = float(self.frbs["pulse_width_ms"][idx])
+        injection_payload["fluence_jy_ms"] = float(self.frbs["fluence_jy_ms"][idx])
+        injection_payload["spindex"] = float(self.frbs["spindex"][idx])
+        injection_payload["running"] = float(self.frbs["running"][idx])
         current_time = UTC.localize(dt.utcnow())
         injection_time = current_time + td(seconds=self.injection_future_time)
         injection_payload["injection_time"] = injection_time.strftime(INJ_DATE_FORMAT)
-        # "gaussian_central_freq": 0.0,
-        # "gaussian_fwhm": 0.0,
     
         r117_dm = 219.4
         dm_err = 4.*5.
@@ -179,12 +244,12 @@ class InjectionHandler(object):
         beam_y = injection_payload["beam_y"]
         inj_ra, inj_dec = np.squeeze(bm.get_equatorial_from_position(beam_x, beam_y, injection_time))
         
-        is_r117_ra = inj_ra > r117_ra - 3 and inj_ra < r117_ra + 3
-        is_r117_dec = inj_dec > r117_dec - 3 and inj_dec < r117_dec + 3
+        #is_r117_ra = inj_ra > r117_ra - 3 and inj_ra < r117_ra + 3
+        #is_r117_dec = inj_dec > r117_dec - 3 and inj_dec < r117_dec + 3
 
-        is_r117_pos = is_r117_ra and is_r117_dec
+        #is_r117_pos = is_r117_ra and is_r117_dec
 
-        is_r117 = is_r117_dm and is_r117_pos
+        #is_r117 = is_r117_dm and is_r117_pos
 
         sgr_dm = 332
 
@@ -195,12 +260,12 @@ class InjectionHandler(object):
 
         is_sgr = is_sgr_dm and is_sgr_dec
 
-        if is_r117:
-            print(
-                "Injection is in R117 DM and position range! Not injecting."
-            )
-            uuid = None
-            return uuid
+        #if is_r117:
+        #    print(
+        #        "Injection is in R117 DM and position range! Not injecting."
+        #    )
+        #    uuid = None
+        #    return uuid
         
         if is_sgr:
             print(
@@ -280,7 +345,7 @@ class InjectionHandler(object):
         print("Stopping the thread!")
         self.run = False
         if blocking:
-            #self.run_thread.join()
+            self.run_thread.join()
             print("Stopped thread")
 
     def update_file(self):
@@ -311,53 +376,26 @@ if __name__ == "__main__":
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
         level=logging.DEBUG,
     )
-    '''
-    frbs = [{
-  "timeout_sec": 600,
-  "injection_program": "catalog2_nondup_test_4",
-  "injection_program_id": "catalog2_nondup_test_4",
-  "ra": 0,
-  "dec": 0,
-  "beam_x": 0.0,
-  "beam_y": 0.0,
-  "beam_no": 1064,
-  "dm": 400.0,
-  "tau_1_ghz_ms": 0.0,
-  "pulse_width_ms": 3.0,
-  "fluence_jy_ms": 0.01,
-  "spindex": 0,
-  "running": 0,
-  "injection_time": "",
-  "gaussian_central_freq": 0,
-  "gaussian_fwhm": 0,
-  "plot": False,
-  "apply_fluence_pipeline_calibration": False,
-  "apply_beam_model": False,
-  "use_ra_dec": False,
-  "use_manual_xy": False,
-  "apply_calibration_factor": True,
-  "sample_beam": False,
-  "use_empirical_spectral_model": False,
-  "use_gaussian_spectral_model": False,
-  "duplicated_beams": False
-}]
-'''
-    with h5py.File("cat_1_80k_data_testing_mimic_2.h5") as fh:
-    #    frbs = fh['frb']
-    #for i in range(10):    
+    
+    with h5py.File("snr_test_schedule.h5","r+") as fh:
+        injection_format = fh["injection_format"]["frb"]
+        
+        injection_format = injection_format[injection_format["to_inject"]]
+
         logging.info("Starting handler")
-        #frbs[0]["fluence_jy_ms"] = np.random.randint(10,41)
-        print(fh['beams'].size)
+
         handler = InjectionHandler(
-            fh,
-            "catalog1_injections_live_beams_1",
-            "http://cfdn7:8220",
+            1064,
+            injection_format,
+            "snr-test_12_05_2024_1",
+            "http://cfdn7.chime:8220",
             "/generate-pulse",
-            0,
+            0.,
             60.*5.,
             dry_run=False,
             dm_spacing=False
         )
+        
         logging.info("Stopping handler")
         handler.stop_injections(blocking=True)
         logging.info("Handler stopped")

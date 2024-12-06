@@ -51,7 +51,7 @@ log = logging.getLogger("mimic")
 
 # Create the mimic app
 app = Sanic("mimic", log_config=LOGGING_CONFIG)
-
+app.config.KEEP_ALIVE_TIMEOUT = False
 # OpenAPI blueprints
 app.blueprint(swagger_blueprint)
 
@@ -541,4 +541,4 @@ async def get_config(request):
 if __name__ == "__main__":
     mimic_host = "{}".format(MIMIC_CONFIG["mimic_host"])
     mimic_port = int(MIMIC_CONFIG["mimic_port"])
-    app.run(host=mimic_host, port=mimic_port, debug=True, workers=5)
+    app.run(host=mimic_host, port=mimic_port, debug=True, workers=24)
