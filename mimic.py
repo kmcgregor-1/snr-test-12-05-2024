@@ -533,6 +533,10 @@ async def received_beams(request):
 async def get_config(request):
     return json(MIMIC_CONFIG)
 
+# Run a healthcheck that mimic has not timed out
+@app.get("/healthcheck")
+async def healthcheck(request):
+    return json({"status": "ok"})
 
 # Run the application on the specified host:port URL
 if __name__ == "__main__":
