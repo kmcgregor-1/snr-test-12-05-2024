@@ -1,5 +1,5 @@
 # build image
-FROM python:3.6-slim
+FROM chimefrb/frb-common:better-primary
 LABEL maintainer="CHIME/FRB Collaboration"
 
 # set the $(HOME) environment variable
