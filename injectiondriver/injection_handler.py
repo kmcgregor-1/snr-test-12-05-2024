@@ -64,12 +64,52 @@ class InjectionHandler(object):
         self.run_thread = threading.Thread(target=self.perform_injections)
         self.run_thread.start()
 
-    def perform_injections(self):
+        def check_mimic_health(self):
+        healthcheck_url = f"{self.url}/healthcheck"
+        try:
+            response = requests.get(healthcheck_url, timeout=5)
+            if response.status_code == 200:
+                return True
+        except requests.RequestException as e:
+            self.logger.error(f"Healthcheck failed: {e}")
+        return False
+
+    def kill_mimic(self):
+        self.logger.warning("Killing mimic.py...")
+        # Find and kill the mimic.py process
+        try:
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                if 'mimic.py' in proc.info['cmdline']:
+                    os.kill(proc.info['pid'], signal.SIGTERM)
+                    self.logger.info(f"Killed mimic.py with PID {proc.info['pid']}")
+        except Exception as e:
+            self.logger.error(f"Error killing mimic.py: {e}")
+
+    def restart_mimic(self):
+        self.logger.warning("Restarting mimic.py...")
+        # Restart mimic.py
+        subprocess.Popen([sys.executable, '/mimic/mimic.py'])
+        self.resume_injections()
+
+    def perform_injections(self, n_threads=8):
         """
         Performs a loop of injections
         """
-
         while self.run and (self.current_idx < len(self.frbs)):
+
+            # Perform healthcheck
+            if not self.check_mimic_health():
+                self.logger.warning("Mimic healthcheck failed, pausing injections...")
+                self.pause_injections()
+
+                self.logger.warning("Mimic healthcheck failed, killing mimic.py...")
+                self.kill_mimic()
+
+                self.logger.warning("Mimic healthcheck failed, restarting mimic.py...")
+                self.restart_mimic()
+
+                self.logger.warning("Mimic healthcheck failed, resuming injections...")
+                self.resume_injections()
 
             with self.pause_lock:
                 if self.frbs[self.current_idx]['to_inject'] and not self.frbs[self.current_idx]['injected']:
