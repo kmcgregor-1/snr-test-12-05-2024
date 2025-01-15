@@ -13,13 +13,16 @@ from os import environ, path
 # numpy
 import numpy as np
 
+# pickle
+import pickle5 as pickle
+
 # datetime
 from datetime import datetime, timedelta
 
 # API imports
 from sanic import Sanic
 from sanic_openapi import swagger_blueprint, doc
-from sanic.response import json, file_stream, stream
+from sanic.response import json
 from sanic.exceptions import ServerError
 
 # Asynchronous processing
@@ -28,18 +31,15 @@ import asyncio
 # Import data models
 from models import models
 
-# CHIME/FRB API
-from chime_frb_api import frb_master
-
 # RpcClient import
 from ch_frb_l1.rpc_client import RpcClient
 
 # Utilities for mimic API
 from mimic_utils import *
+from inject_pulse import inject_pulse
 
 # The injection driver for use in the API
 from injectiondriver.injection_driver import InjectionDriver
-#global injd
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -49,7 +49,7 @@ logging_format += "%(message)s"
 
 # Configure Logging
 logging.basicConfig(filename="mimic.log", format=logging_format, level=logging.DEBUG)
-log = logging.getLogger()
+log = logging.getLogger("mimic")
 
 # Create the mimic app
 app = Sanic("mimic", log_config=LOGGING_CONFIG)
@@ -70,13 +70,6 @@ MIMIC_CONFIG = {
     ),
 }
 
-master = frb_master.FRBMaster(
-    base_url="http://{}:{}".format(
-        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
-    )
-)
-
-
 #############
 # CONSTANTS #
 #############
@@ -91,6 +84,9 @@ CHIME_freq_lo_MHz = 400.1953125
 CHIME_nfreq = 16384
 CHIME_nt = 1024
 
+# RPC server lookup table
+with open("./beam_rpc_lookup.p", "rb") as handle:
+    rpc_lookup = pickle.load(handle)
 
 ###################
 # ASYNC FUNCTIONS #
@@ -160,6 +156,7 @@ async def generate_pulse(request):
     pulse_pars["nfreq"] = CHIME_nfreq
     pulse_pars["freq_hi_MHz"] = CHIME_freq_hi_MHz
     pulse_pars["freq_lo_MHz"] = CHIME_freq_lo_MHz
+    pulse_pars["nt_per_sample"] = CHIME_nt
 
     # Determine the fpga frame number for the injection
     t_injection = pulse_pars["injection_time"]
@@ -208,6 +205,7 @@ async def generate_pulse(request):
     use_manual_xy = pulse_pars["use_manual_xy"]
     use_empirical_spectral_model = pulse_pars["use_empirical_spectral_model"]
     use_gaussian_spectral_model = pulse_pars["use_gaussian_spectral_model"]
+    duplicated_beams = pulse_pars["duplicated_beams"]
 
     # If gaussian parameters are given, and not using the empirical model
     if use_gaussian_spectral_model and not use_empirical_spectral_model:
@@ -260,12 +258,6 @@ async def generate_pulse(request):
             beam_model = get_beam_sensitivities_beamcoords(
                 beam_x, beam_y, beam_no, freqs
             )
-        elif sample_beam:
-            log.info(
-                "Retrieving the sensitivity from the beam model randomizing position in the beam width..."
-            )
-            freqs = np.linspace(CHIME_freq_lo_MHz, CHIME_freq_hi_MHz, CHIME_nfreq)
-            beam_model = beam_sampler(beam_no, freqs)
     else:
         log.info("apply_beam_model = False, not applying beam model, continuing...")
 
@@ -328,87 +320,85 @@ async def generate_pulse(request):
     # scales the sky temperature to 600 MHz, and is scaled by the mean of
     # the beam model sensitivities
     band_averaged_sensitivity = np.mean(beam_model)
-    pulse_pars["snr_radiometer"] = (
-        fluence_to_snr_radiometer(fluence_jy_ms, pulse_width_ms, ra, dec)
-        * band_averaged_sensitivity
-    )
 
     # Keep a helpful extra parameter of band averaged beam model sensitivity
     pulse_pars["band_averaged_sensitivity"] = band_averaged_sensitivity
 
-    # Make a request to the set of simpulse containers running on the cluster
-    # as a part of the injections stack to inject a pulse
-    simpulse_url = "http://{}:{}/inject-pulse".format(
-        MIMIC_CONFIG["simpulse_host"], MIMIC_CONFIG["simpulse_port"]
-    )
-
+    # Run simpulse
     try:
-        resp_simpulse = await async_post(simpulse_url, json_dict=pulse_pars)
-        log.info("response status: {}".format(resp_simpulse.status_code))
+        if duplicated_beams == True:
+            log.info("Creating RpcClient for duplicated injections...")
+            servers = {"injections": "tcp://10.8.210.16:5556"}
+        elif duplicated_beams == False:
+            log.info("Creating RpcClient for non-duplicated injections...")
+            rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+            servers = {"injections": rpc.replace("5555", "5556")}
 
-        if resp_simpulse.status_code == 200:
-            log.info("Injection successful! Inserting to database...")
-            # Set frb-master dictionary
-            injection_dict = {
-                "timeout_sec": pulse_pars["timeout_sec"],
-                "injection_time": pulse_pars["injection_time"],
-                "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
-                "pulse_width_ms": pulse_pars["pulse_width_ms"],
-                "dm": pulse_pars["dm"],
-                "bandwidth": 0,
-                "beams": [pulse_pars["beam_no"]],
-                "fluence_jy_ms": pulse_pars["fluence_jy_ms"],
-                "ra": pulse_pars["ra"],
-                "dec": pulse_pars["dec"],
-                "injection_program": pulse_pars["injection_program"],
-                "injection_program_id": pulse_pars["injection_program_id"],
-                "extra_injection_parameters": {
-                    "tau_1_ghz_ms": pulse_pars["tau_1_ghz_ms"],
-                    "spectral_index": pulse_pars["spindex"],
-                    "spectral_running": pulse_pars["running"],
-                    "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
-                    "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
-                    "t_expected": pulse_pars["t_expected"],
-                    "beam_x": pulse_pars["beam_x"],
-                    "beam_y": pulse_pars["beam_y"],
-                    "apply_fluence_pipeline_calibration": pulse_pars[
-                        "apply_fluence_pipeline_calibration"
-                    ],
-                    "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
-                    "use_ra_dec": pulse_pars["use_ra_dec"],
-                    "use_manual_xy": pulse_pars["use_manual_xy"],
-                    "sample_beam": pulse_pars["sample_beam"],
-                    "apply_beam_model": pulse_pars["apply_beam_model"],
-                    "use_empirical_spectral_model": pulse_pars[
-                        "use_empirical_spectral_model"
-                    ],
-                    "use_gaussian_spectral_model": pulse_pars[
-                        "use_gaussian_spectral_model"
-                    ],
-                    "snr_radiometer": pulse_pars["snr_radiometer"],
-                    "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
-                },
-            }
-            # Remove the frb_master_url that's used for the simpulse container
-            frb_master_base_url = pulse_pars.pop("frb_master_base_url")
-            frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
-            log.debug("frb_master_url: {}".format(frb_master_url))
-            log.debug("Got response {}".format(resp_simpulse.text))
+        simpulse_client = RpcClient(servers=servers)
+        resp_simpulse = inject_pulse(pulse_pars, simpulse_client)
 
-            try:
-                resp_frbmaster = await async_post(frb_master_url, json_dict=injection_dict)
-                log.debug('Got FRB Master response: {}'.format(resp_frbmaster.text))
+        log.info("Injection successful! Inserting to database...")
+        # Set frb-master dictionary
+        injection_dict = {
+            "timeout_sec": pulse_pars["timeout_sec"],
+            "injection_time": pulse_pars["injection_time"],
+            "timestamp_fpga": pulse_pars["timestamp_fpga_expected"],
+            "pulse_width_ms": pulse_pars["pulse_width_ms"],
+            "dm": pulse_pars["dm"],
+            "bandwidth": 0,
+            "beams": [pulse_pars["beam_no"]],
+            "fluence_jy_ms": pulse_pars["fluence_jy_ms"],
+            "ra": pulse_pars["ra"],
+            "dec": pulse_pars["dec"],
+            "injection_program": pulse_pars["injection_program"],
+            "injection_program_id": pulse_pars["injection_program_id"],
+            "extra_injection_parameters": {
+                "tau_1_ghz_ms": pulse_pars["tau_1_ghz_ms"],
+                "spectral_index": pulse_pars["spindex"],
+                "spectral_running": pulse_pars["running"],
+                "gaussian_central_freq": pulse_pars["gaussian_central_freq"],
+                "gaussian_fwhm": pulse_pars["gaussian_fwhm"],
+                "t_expected": pulse_pars["t_expected"],
+                "beam_x": pulse_pars["beam_x"],
+                "beam_y": pulse_pars["beam_y"],
+                "apply_fluence_pipeline_calibration": pulse_pars[
+                    "apply_fluence_pipeline_calibration"
+                ],
+                "apply_calibration_factor": pulse_pars["apply_calibration_factor"],
+                "use_ra_dec": pulse_pars["use_ra_dec"],
+                "use_manual_xy": pulse_pars["use_manual_xy"],
+                "sample_beam": pulse_pars["sample_beam"],
+                "apply_beam_model": pulse_pars["apply_beam_model"],
+                "use_empirical_spectral_model": pulse_pars[
+                    "use_empirical_spectral_model"
+                ],
+                "use_gaussian_spectral_model": pulse_pars[
+                    "use_gaussian_spectral_model"
+                ],
+                "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
+                "duplicated_beams": pulse_pars["duplicated_beams"]
+            },
+        }
+        # Remove the frb_master_url that's used for the simpulse container
+        frb_master_base_url = pulse_pars.pop("frb_master_base_url")
+        frb_master_url = "{}/v2/mimic/injection".format(frb_master_base_url)
+        log.debug("frb_master_url: {}".format(frb_master_url))
+        #log.debug("Got response {}".format(resp_simpulse.text))
 
-                uuid = resp_frbmaster.json()["uuid"]
-                log.info("Inserted injection into the database with uuid {}".format(uuid))
-                return json(uuid)
+        try:
+            resp_frbmaster = await async_post(frb_master_url, json_dict=injection_dict)
+            log.debug('Got FRB Master response: {}'.format(resp_frbmaster))
 
-            except Exception as e:
-                log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text))
-                raise ServerError("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text), status_code=500)
-        else:
-            log.error("Got simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text))
-            raise ServerError("Got error in simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text), status_code=500)
+            uuid = resp_frbmaster.json()["uuid"]
+            log.info("Inserted injection into the database with uuid {}".format(uuid))
+            return json(uuid)
+
+        except Exception as e:
+            log.error("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text))
+            raise ServerError("Injected FRB through simpulse but could not send to frb-master. Injection parameters: {}\nStatus code {}\nText{}".format(injection_dict, resp_frbmaster.status_code, resp_frbmaster.text), status_code=500)
+ #       else:
+ #           log.error("Got simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text))
+ #           raise ServerError("Got error in simpulse response {} {}".format(resp_simpulse.status_code, resp_simpulse.text), status_code=500)
 
     except Exception as e:
         log.error("Could not inject {} {}".format(pulse_pars["injection_program"], pulse_pars["injection_program_id"]))
@@ -427,9 +417,8 @@ async def start_fork(request, beam_no):
         or 3000 < beam_no < 3256
     ), "ERROR: invalid beam_no!"
     log.info("Starting fork for beam {}...".format(beam_no))
-    master.API.reauthorize()
-    beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]  # Sender node
+    rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+    rpc_server = {"injections" : rpc}
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
@@ -480,9 +469,9 @@ async def stop_fork(request, beam_no):
         or 3000 < beam_no < 3256
     ), "ERROR: invalid beam_no!"
     log.info("Stopping fork for beam {}...".format(beam_no))
-    master.API.reauthorize()
-    beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]  # Sender node
+
+    rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+    rpc_server = {"injections": rpc}
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
@@ -544,6 +533,10 @@ async def received_beams(request):
 async def get_config(request):
     return json(MIMIC_CONFIG)
 
+# Run a healthcheck that mimic has not timed out
+@app.get("/healthcheck")
+async def healthcheck(request):
+    return json({"status": "ok"})
 
 # Run the application on the specified host:port URL
 if __name__ == "__main__":
