@@ -226,14 +226,14 @@ class InjectionHandler(object):
                     # Make a payload
                     injection_payload = copy.copy(DEFAULT_INJ_DICT)
                     injection_payload["injection_program"] = self.injection_program_name
-                    injection_payload["injection_program_id"] = self.injection_program_name
+                    injection_payload["injection_program_id"] = int(self.frbs['injection_program_id'][idx])
                     injection_payload["beam_no"] = int(self.frbs['beam_no'][idx])
                     injection_payload["beam_x"] = float(self.frbs["beam_x"][idx])
                     injection_payload["beam_y"] = float(self.frbs["beam_y"][idx])
                     injection_payload["dm"] = float(self.frbs["dm"][idx])
                     injection_payload["tau_1_ghz_ms"] = float(self.frbs["tau_1_ghz"][idx])
                     injection_payload["pulse_width_ms"] = float(self.frbs["pulse_width_ms"][idx])
-                    injection_payload["fluence"] = float(self.frbs["fluence"][idx])
+                    injection_payload["fluence_jy_ms"] = float(self.frbs["fluence"][idx])
                     injection_payload["spindex"] = float(self.frbs["spindex"][idx])
                     injection_payload["running"] = float(self.frbs["running"][idx])
                     current_time = UTC.localize(dt.utcnow())
