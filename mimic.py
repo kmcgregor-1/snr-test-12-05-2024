@@ -13,13 +13,16 @@ from os import environ, path
 # numpy
 import numpy as np
 
+# pickle
+import pickle5 as pickle
+
 # datetime
 from datetime import datetime, timedelta
 
 # API imports
 from sanic import Sanic
 from sanic_openapi import swagger_blueprint, doc
-from sanic.response import json, file_stream, stream
+from sanic.response import json
 from sanic.exceptions import ServerError
 
 # Asynchronous processing
@@ -28,9 +31,6 @@ import asyncio
 # Import data models
 from models import models
 
-# CHIME/FRB API
-from chime_frb_api import frb_master
-
 # RpcClient import
 from ch_frb_l1.rpc_client import RpcClient
 
@@ -38,6 +38,8 @@ from ch_frb_l1.rpc_client import RpcClient
 from mimic_utils import *
 from inject_pulse import inject_pulse
 
+# The injection driver for use in the API
+from injectiondriver.injection_driver import InjectionDriver
 
 # Logging Config
 LOGGING_CONFIG = {}
@@ -51,7 +53,7 @@ log = logging.getLogger("mimic")
 
 # Create the mimic app
 app = Sanic("mimic", log_config=LOGGING_CONFIG)
-app.config.KEEP_ALIVE_TIMEOUT = False
+
 # OpenAPI blueprints
 app.blueprint(swagger_blueprint)
 
@@ -68,13 +70,6 @@ MIMIC_CONFIG = {
     ),
 }
 
-master = frb_master.FRBMaster(
-    base_url="http://{}:{}".format(
-        MIMIC_CONFIG["frb_master_host"], MIMIC_CONFIG["frb_master_port"]
-    )
-)
-
-
 #############
 # CONSTANTS #
 #############
@@ -89,6 +84,9 @@ CHIME_freq_lo_MHz = 400.1953125
 CHIME_nfreq = 16384
 CHIME_nt = 1024
 
+# RPC server lookup table
+with open("./beam_rpc_lookup.p", "rb") as handle:
+    rpc_lookup = pickle.load(handle)
 
 ###################
 # ASYNC FUNCTIONS #
@@ -129,7 +127,8 @@ async def async_post(url, json_dict=None, timeout=30):
 # the server process begins
 @app.listener("before_server_start")
 async def setup(app, loop):
-    log.info("Starting server...")
+    app.injd = InjectionDriver()
+    app.injd.logger.debug("Successfully created InjectionDriver")
 
 @app.listener("after_server_start")
 async def notify_server_started(app, loop):
@@ -332,11 +331,9 @@ async def generate_pulse(request):
             servers = {"injections": "tcp://10.8.210.16:5556"}
         elif duplicated_beams == False:
             log.info("Creating RpcClient for non-duplicated injections...")
-            master.API.reauthorize()
-            beam_info = master.parameters.get_beam_info(beam_no)
-            ip_addr = beam_info["ip_addr"]
-            servers = {"injections": "tcp://{}:5556".format(ip_addr)}
-            
+            rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+            servers = {"injections": rpc.replace("5555", "5556")}
+
         simpulse_client = RpcClient(servers=servers)
         resp_simpulse = inject_pulse(pulse_pars, simpulse_client)
 
@@ -379,6 +376,7 @@ async def generate_pulse(request):
                     "use_gaussian_spectral_model"
                 ],
                 "band_averaged_sensitivity": pulse_pars["band_averaged_sensitivity"],
+                "duplicated_beams": pulse_pars["duplicated_beams"]
             },
         }
         # Remove the frb_master_url that's used for the simpulse container
@@ -419,9 +417,8 @@ async def start_fork(request, beam_no):
         or 3000 < beam_no < 3256
     ), "ERROR: invalid beam_no!"
     log.info("Starting fork for beam {}...".format(beam_no))
-    master.API.reauthorize()
-    beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]  # Sender node
+    rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+    rpc_server = {"injections" : rpc}
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
@@ -472,9 +469,9 @@ async def stop_fork(request, beam_no):
         or 3000 < beam_no < 3256
     ), "ERROR: invalid beam_no!"
     log.info("Stopping fork for beam {}...".format(beam_no))
-    master.API.reauthorize()
-    beam_info = master.parameters.get_beam_info(beam_no)
-    rpc_server = beam_info["rpc_server"]  # Sender node
+
+    rpc = rpc_lookup["rpc_addresses"][rpc_lookup["beams"].index(beam_no)]
+    rpc_server = {"injections": rpc}
     ip_addr = "10.8.210.16"  # Receiver node (currently cfan6)
     port = 3131
     log.debug(
@@ -536,6 +533,10 @@ async def received_beams(request):
 async def get_config(request):
     return json(MIMIC_CONFIG)
 
+# Run a healthcheck that mimic has not timed out
+@app.get("/healthcheck")
+async def healthcheck(request):
+    return json({"status": "ok"})
 
 # Run the application on the specified host:port URL
 if __name__ == "__main__":

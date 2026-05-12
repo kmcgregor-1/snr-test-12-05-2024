@@ -172,11 +172,53 @@ class InjectionHandler(object):
         self.run = True
         self.perform_injections()
 
+    def check_mimic_health(self):
+        healthcheck_url = f"{self.url}/healthcheck"
+        try:
+            response = requests.get(healthcheck_url, timeout=5)
+            if response.status_code == 200:
+                return True
+        except requests.RequestException as e:
+            self.logger.error(f"Healthcheck failed: {e}")
+        return False
+
+    def kill_mimic(self):
+        self.logger.warning("Killing mimic.py...")
+        # Find and kill the mimic.py process
+        try:
+            for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
+                if 'mimic.py' in proc.info['cmdline']:
+                    os.kill(proc.info['pid'], signal.SIGTERM)
+                    self.logger.info(f"Killed mimic.py with PID {proc.info['pid']}")
+        except Exception as e:
+            self.logger.error(f"Error killing mimic.py: {e}")
+
+    def restart_mimic(self):
+        self.logger.warning("Restarting mimic.py...")
+        # Restart mimic.py
+        subprocess.Popen([sys.executable, '/mimic/mimic.py'])
+        self.resume_injections()
+
     def perform_injections(self, n_threads=8):
         """
         Performs a loop of injections
         """
         while self.run and (self.current_idx < len(self.frbs)):
+
+            # Perform healthcheck
+            if not self.check_mimic_health():
+                self.logger.warning("Mimic healthcheck failed, pausing injections...")
+                self.pause_injections()
+
+                self.logger.warning("Mimic healthcheck failed, killing mimic.py...")
+                self.kill_mimic()
+
+                self.logger.warning("Mimic healthcheck failed, restarting mimic.py...")
+                self.restart_mimic()
+
+                self.logger.warning("Mimic healthcheck failed, resuming injections...")
+                self.resume_injections()
+
             if self.frbs['to_inject'][self.current_idx]:
                 payloads = []
                 # Loop through four indices to be threaded at once
@@ -184,14 +226,14 @@ class InjectionHandler(object):
                     # Make a payload
                     injection_payload = copy.copy(DEFAULT_INJ_DICT)
                     injection_payload["injection_program"] = self.injection_program_name
-                    injection_payload["injection_program_id"] = self.injection_program_name
+                    injection_payload["injection_program_id"] = int(self.frbs['injection_program_id'][idx])
                     injection_payload["beam_no"] = int(self.frbs['beam_no'][idx])
                     injection_payload["beam_x"] = float(self.frbs["beam_x"][idx])
                     injection_payload["beam_y"] = float(self.frbs["beam_y"][idx])
                     injection_payload["dm"] = float(self.frbs["dm"][idx])
                     injection_payload["tau_1_ghz_ms"] = float(self.frbs["tau_1_ghz"][idx])
                     injection_payload["pulse_width_ms"] = float(self.frbs["pulse_width_ms"][idx])
-                    injection_payload["fluence"] = float(self.frbs["fluence"][idx])
+                    injection_payload["fluence_jy_ms"] = float(self.frbs["fluence"][idx])
                     injection_payload["spindex"] = float(self.frbs["spindex"][idx])
                     injection_payload["running"] = float(self.frbs["running"][idx])
                     current_time = UTC.localize(dt.utcnow())
@@ -220,7 +262,7 @@ class InjectionHandler(object):
         injection_payload = copy.copy(DEFAULT_INJ_DICT)
         injection_payload["injection_program"] = self.injection_program_name
         injection_payload["beam_no"] = int(self.frbs['beam_no'][idx])
-        #injection_payload["injection_program_id"] = int(current_frb['injection_program_id'])
+        injection_payload["injection_program_id"] = int(current_frb['injection_program_id'])
         injection_payload["beam_x"] = float(self.frbs["beam_x"][idx])
         injection_payload["beam_y"] = float(self.frbs["beam_y"][idx])
         injection_payload["dm"] = float(self.frbs["dm"][idx])
@@ -377,7 +419,8 @@ if __name__ == "__main__":
         level=logging.DEBUG,
     )
     
-    with h5py.File("snr_test_schedule.h5","r+") as fh:
+
+    with h5py.File("03_03_2025_cata.h5","r+") as fh:
         injection_format = fh["injection_format"]["frb"]
         
         injection_format = injection_format[injection_format["to_inject"]]
@@ -387,7 +430,7 @@ if __name__ == "__main__":
         handler = InjectionHandler(
             1064,
             injection_format,
-            "snr-test_12_05_2024_1",
+            "02-26-2025_test",
             "http://cfdn7.chime:8220",
             "/generate-pulse",
             0.,

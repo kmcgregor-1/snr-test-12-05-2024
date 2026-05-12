@@ -613,7 +613,7 @@ class InjectionDriver(object):
 
 if __name__=='__main__':
 
-    injd = InjectionDriver('snr_test_injections_12-05-2024.h5', 
+    injd = InjectionDriver('02_26_2025_schedule_test.h5', 
                            "http://cfdn7:8220", 
                            "http://frb-analysis2:8001",
                            "/generate-pulse", 
