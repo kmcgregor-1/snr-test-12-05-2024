@@ -9,11 +9,9 @@ import simpulse
 from ch_frb_l1.rpc_client import RpcClient
 
 # Import the beam model and set the beam model configuration
-from frb_common import beam_model
+import cfbm
 
-bm = beam_model.FutureCompositeBeamModel(
-    beam_model.current_config, interpolate_bad_freq=True
-)
+bm = cfbm.CompositeBeamModel(interpolate_bad_freq=True)
 
 # As a part of the polyphase filterbank (PFB) technique, some of the fluence
 # of the pulse is lost to "ghost" images. Simulations were run to quantify
