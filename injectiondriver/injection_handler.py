@@ -262,7 +262,7 @@ class InjectionHandler(object):
         injection_payload = copy.copy(DEFAULT_INJ_DICT)
         injection_payload["injection_program"] = self.injection_program_name
         injection_payload["beam_no"] = int(self.frbs['beam_no'][idx])
-        #injection_payload["injection_program_id"] = int(current_frb['injection_program_id'])
+        injection_payload["injection_program_id"] = int(current_frb['injection_program_id'])
         injection_payload["beam_x"] = float(self.frbs["beam_x"][idx])
         injection_payload["beam_y"] = float(self.frbs["beam_y"][idx])
         injection_payload["dm"] = float(self.frbs["dm"][idx])
@@ -419,7 +419,8 @@ if __name__ == "__main__":
         level=logging.DEBUG,
     )
     
-    with h5py.File("snr_test_schedule.h5","r+") as fh:
+
+    with h5py.File("03_03_2025_cata.h5","r+") as fh:
         injection_format = fh["injection_format"]["frb"]
         
         injection_format = injection_format[injection_format["to_inject"]]
@@ -429,7 +430,7 @@ if __name__ == "__main__":
         handler = InjectionHandler(
             1064,
             injection_format,
-            "snr-test_12_05_2024_1",
+            "02-26-2025_test",
             "http://cfdn7.chime:8220",
             "/generate-pulse",
             0.,
